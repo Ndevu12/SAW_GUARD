@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Security
+
+- Removed `.vscode/settings.json`, an editor settings file left behind by the cleanup of an injected merge; it no longer carried any setting that runs code.
+
 ## [0.2.0] — 2026-10-19
 
 ### Added
