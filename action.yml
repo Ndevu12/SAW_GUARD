@@ -231,14 +231,14 @@ runs:
         rc=$?
         set -e
         # Parse the machine-readable report and FAIL CLOSED unless it proves a real scan ran.
-        if ! targets=$(python3 -c "import json;print(int((json.load(open('$report')).get('summary') or {}).get('targets',0) or 0))" 2>/dev/null); then
+        if ! targets=$(python3 -I -c "import json;print(int((json.load(open('$report')).get('summary') or {}).get('targets',0) or 0))" 2>/dev/null); then
           echo "::error::saw scan produced no parseable JSON report (rc=$rc) — failing closed." >&2
           exit 1
         fi
-        errored=$(python3 -c "import json;print(sum(1 for r in (json.load(open('$report')).get('results') or []) if r.get('error')))")
-        infected=$(python3 -c "import json;print(sum(1 for r in (json.load(open('$report')).get('results') or []) if r.get('infected') or r.get('verdict')=='infected'))")
-        suspicious=$(python3 -c "import json;print(sum(1 for r in (json.load(open('$report')).get('results') or []) if (r.get('suspicious') or r.get('verdict')=='suspicious') and not (r.get('infected') or r.get('verdict')=='infected')))")
-        findings=$(python3 -c "import json;print(int((json.load(open('$report')).get('summary') or {}).get('findings',0) or 0))")
+        errored=$(python3 -I -c "import json;print(sum(1 for r in (json.load(open('$report')).get('results') or []) if r.get('error')))")
+        infected=$(python3 -I -c "import json;print(sum(1 for r in (json.load(open('$report')).get('results') or []) if r.get('infected') or r.get('verdict')=='infected'))")
+        suspicious=$(python3 -I -c "import json;print(sum(1 for r in (json.load(open('$report')).get('results') or []) if (r.get('suspicious') or r.get('verdict')=='suspicious') and not (r.get('infected') or r.get('verdict')=='infected')))")
+        findings=$(python3 -I -c "import json;print(int((json.load(open('$report')).get('summary') or {}).get('findings',0) or 0))")
         echo "SAW Guard: scanned ${targets} target(s); infected=${infected}, suspicious=${suspicious}, findings=${findings}, scan rc=${rc}."
         if [ "$rc" != "0" ] && [ "$rc" != "1" ]; then
           echo "::error::saw scan exited ${rc} (usage/internal error — or, with require-db, a missing/corrupt advisory DB) — failing closed." >&2; exit "${rc:-1}"
@@ -282,7 +282,7 @@ runs:
       run: |
         set +e
         SAW_GUARD_REDACTED="$SAW_GUARD_REPORTS_DIR/latest.json" \
-        PYTHONPATH="$GITHUB_ACTION_PATH" python3 -m guard log \
+        PYTHONPATH="$GITHUB_ACTION_PATH" python3 -P -m guard log \
           || echo "::notice::SAW Guard: could not render the scan report to the log (non-fatal)."
         exit 0
 
@@ -321,7 +321,7 @@ runs:
         patches=false
         compgen -G "$GITHUB_WORKSPACE/sab-patches/*.patch" >/dev/null 2>&1 && patches=true
         SAW_GUARD_REMEDIATION_REPORT="$report" SAW_GUARD_PATCHES="$patches" \
-        PYTHONPATH="$GITHUB_ACTION_PATH" python3 -m guard remediation || {
+        PYTHONPATH="$GITHUB_ACTION_PATH" python3 -P -m guard remediation || {
           echo "remediation=unknown" >> "$GITHUB_OUTPUT"
           echo "::warning title=SAW Guard remediation::could not read what remediation came to — see this step's log."
         }
@@ -357,7 +357,7 @@ runs:
         SAW_GUARD_REDACTED="$reports_dir/latest.json" \
         SAW_GUARD_SUMMARY_OUT="$reports_dir/summary.md" \
         SAW_GUARD_PATCHES="$patches" \
-        PYTHONPATH="$GITHUB_ACTION_PATH" python3 -m guard \
+        PYTHONPATH="$GITHUB_ACTION_PATH" python3 -P -m guard \
           || echo "::notice::SAW Guard: could not render the findings summary (non-fatal)."
         exit 0
 
