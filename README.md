@@ -28,12 +28,12 @@ jobs:
           fetch-depth: 0
       - uses: Ndevu12/SAW_GUARD@7d3ef571f0094c223902fcfc500838abc46e1d7b
         with:
-          version: '0.13.1'
+          version: '0.19.0'
           config-file: config/security.yml
 ```
 
 Here `7d3ef571…` is SAW Guard v0.2.0 and `3d3c42e5…` is `actions/checkout` v7.0.1. `version` pins
-the `stayawakebot` release from PyPI, 0.13.1 here; left blank it tracks the latest. `config-file` is
+the saw release, 0.19.0 here. `config-file` is
 your committed saw allowlist and is optional.
 
 `fetch-depth: 0` is required for evil-merge detection (it needs the full commit graph). Deploying
@@ -45,7 +45,7 @@ this as a required check is the whole point — see the [hardening checklist](do
 
 | Input | Default | Description |
 |-------|---------|-------------|
-| `version` | `''` (latest) | `stayawakebot` version to install from PyPI. Pin to an exact version in production. |
+| `version` | `''` (newest locked) | saw (`stayawakebot`) version to install. Each version is installed from a hash lock in this action under [`locks/`](locks/), so the action's commit pin covers every file installed. A version without a lock fails. |
 | `config-file` | `''` | Repo-relative path to your committed `saw` config whose `settings` and `allowlist` govern the scan — the **single source of truth**. Defaults to the conventional `config/security.yml` when your repo ships one; otherwise the scanner's built-in defaults are used. See [Configuration](docs/CONFIGURATION.md). |
 | `fail-on` | `infected` | Verdict tier that turns the gate red: `infected`, `suspicious`, or `never` (report-only). See [Gating & verdicts](docs/GATING.md). |
 | `require-db` | `false` | `true` passes `--require-db`: fail when the offline advisory DB is absent or corrupt instead of silently degrading to the inline seed — for gates that must not lose coverage without noticing. |
