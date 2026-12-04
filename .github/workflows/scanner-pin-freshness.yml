@@ -46,7 +46,7 @@ jobs:
           title="Scanner pin is stale — SAW Guard pins ${PINNED}, latest is ${LATEST}"
           body="The SAW Guard gate pins the \`stayawakebot\` scanner to **${PINNED}**, but the latest PyPI release is **${LATEST}**. A stale pin runs an out-of-date detection engine while the gate looks green.
 
-          Review the newer release, then bump \`version:\` in \`.github/workflows/saw-guard.yml\`.
+          Review the newer release, add its lock with \`python3 .github/scripts/build_scanner_lock.py <version>\`, then bump \`version:\` in \`.github/workflows/saw-guard.yml\`.
 
           _Opened by \`scanner-pin-freshness.yml\`. This issue is de-duplicated and auto-updated; it closes on its own once the pin catches up._"
           num=$(gh issue list --state open --label scanner-pin-stale --limit 1 --json number --jq '.[0].number // empty')

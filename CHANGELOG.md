@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format is based on
 
 ### Security
 
+- saw is installed from a hash lock in this action, into its own virtual environment, so pinning SAW Guard by commit pins every file it installs. A `version` with no lock fails instead of installing unpinned, and an empty `version` installs the newest locked version (#43).
 - Removed `.vscode/settings.json`, an editor settings file left behind by the cleanup of an injected merge; it no longer carried any setting that runs code.
 
 ## [0.2.0] — 2026-10-19

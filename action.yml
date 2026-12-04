@@ -7,7 +7,10 @@ branding:
 
 inputs:
   version:
-    description: 'stayawakebot version from PyPI; blank = latest. Pin in production.'
+    description: >-
+      saw (stayawakebot) version to install. Each version is installed from a hash lock in this
+      action, so its commit pin covers every file installed. Blank = the newest locked version; a
+      version without a lock fails.
     required: false
     default: ''
   config-file:
@@ -124,23 +127,31 @@ runs:
         python-version: '3.13'
         check-latest: true
 
-    - name: Install scanner from PyPI
+    - name: Install saw from its hash lock
       shell: bash
+      env:
+        REQUESTED_VERSION: ${{ inputs.version }}
       run: |
-        if [ -n "${{ inputs.version }}" ]; then
-          pip install "stayawakebot==${{ inputs.version }}"
-        else
-          pip install stayawakebot
+        set -euo pipefail
+        lock="$(PYTHONPATH="$GITHUB_ACTION_PATH" python3 -P -m guard.scanner_lock "$REQUESTED_VERSION")"
+        venv="$RUNNER_TEMP/saw-guard-venv"
+        python3 -I -m venv --clear "$venv"
+        PIP_CONFIG_FILE=/dev/null "$venv/bin/python" -I -m pip install --disable-pip-version-check \
+          --require-hashes --no-deps --only-binary :all: -r "$lock"
+        if [ ! -x "$venv/bin/saw" ]; then
+          echo "::error::installing saw from $lock did not produce $venv/bin/saw." >&2
+          exit 1
         fi
+        bin="$(mktemp -d "$RUNNER_TEMP/saw-guard-bin.XXXXXX")"
+        ln -sfn "$venv/bin/saw" "$bin/saw"
+        echo "$bin" >> "$GITHUB_PATH"
+        echo "SAW_GUARD_SAW=$bin/saw" >> "$GITHUB_ENV"
 
     - name: Assert the saw CLI is available
       shell: bash
-      # The scan step drives the `saw` CLI. Fail fast with a clear fix if the installed
-      # stayawakebot predates it (e.g. an old pinned `version`), instead of an opaque
-      # "saw: command not found" mid-scan.
       run: |
-        if ! command -v saw >/dev/null 2>&1; then
-          echo "::error::installed stayawakebot lacks the 'saw' CLI — set the 'version' input to a release that ships it." >&2
+        if [ -z "${SAW_GUARD_SAW:-}" ] || [ "$(command -v saw)" != "$SAW_GUARD_SAW" ]; then
+          echo "::error::'saw' resolves to '$(command -v saw)', not the hash-locked $SAW_GUARD_SAW." >&2
           exit 1
         fi
         echo "saw CLI OK ($(saw --version 2>/dev/null | head -n1))"
