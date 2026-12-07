@@ -38,7 +38,8 @@ The `remediation` output says which happened: `pr`, `fork-pr`, `patch`, `issue`,
 `skipped` or `failed`. Anything short of a pull request is flagged on the run as a warning that
 names the cause and what to change — the repository setting, a missing permission, a token that
 cannot push — and a pull request from a fork is flagged before the scan, since its token is
-read-only. The warning never changes the gate. A scanner too old to report the outcome gives
+read-only. Neither the warning nor the remediation step changes the gate; the step fails only on
+`failed` or `unknown`. A scanner too old to report the outcome gives
 `unknown`, with a warning to set `version` to a newer release. To keep the patch, set
 `upload-artifact: true` (it bundles
 `sab-patches/*.patch` alongside the redacted reports — see
@@ -53,3 +54,12 @@ read-only. The warning never changes the gate. A scanner too old to report the o
 
 To retire a remediation later (branch and/or PR), run `saw discard` locally — `saw discard --pr`
 closes the rolling PR, `saw discard --branch` deletes the branch.
+
+## When the history carries it
+
+A pull request cannot remove a payload from commits already in the history, such as a forged
+merge. When saw reports this, the run warns, and a person must:
+
+1. Rewrite the affected branches with `saw fix amend`, then force-push them.
+2. Delete branches that still reach the old commits, including a remediation branch.
+3. Ask GitHub Support to remove the old commits from pull request refs and caches.

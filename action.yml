@@ -297,8 +297,8 @@ runs:
       # isolated worktree off the remote's DEFAULT branch — it never commits to the default
       # branch and never force-pushes — so on a pull_request event this remediates the
       # repository's real state, not the PR's synthetic merge ref (a payload that exists only
-      # in the PR has nothing to remediate; the red gate on the PR is the remedy). A failure
-      # here fails the job loudly rather than pretending the guard remediated when it didn't.
+      # in the PR has nothing to remediate; the red gate on the PR is the remedy). The step fails
+      # only when remediation broke or cannot say what it came to; the verdict gate decides the rest.
       run: |
         set -uo pipefail
         if ! fix_help=$(saw fix -h 2>/dev/null); then
@@ -321,11 +321,15 @@ runs:
         patches=false
         compgen -G "$GITHUB_WORKSPACE/sab-patches/*.patch" >/dev/null 2>&1 && patches=true
         SAW_GUARD_REMEDIATION_REPORT="$report" SAW_GUARD_PATCHES="$patches" \
-        PYTHONPATH="$GITHUB_ACTION_PATH" python3 -P -m guard remediation || {
-          echo "remediation=unknown" >> "$GITHUB_OUTPUT"
-          echo "::warning title=SAW Guard remediation::could not read what remediation came to — see this step's log."
-        }
-        exit "$rc"
+        PYTHONPATH="$GITHUB_ACTION_PATH" python3 -P -m guard remediation
+        came_to=$?
+        case "$came_to" in
+          0) exit 0 ;;
+          3) exit "$rc" ;;
+          *) echo "remediation=unknown" >> "$GITHUB_OUTPUT"
+             echo "::warning title=SAW Guard remediation::could not read what remediation came to — see this step's log."
+             exit "$rc" ;;
+        esac
 
     # ── Visibility layer (issue #10) — strictly ADDITIVE, strictly NON-FATAL ────────────────
     # These steps route findings to where a reviewer looks (step summary, code scanning, an
@@ -470,6 +474,7 @@ runs:
         exit 0
 
     - name: Enforce verdict gate
+      if: ${{ !cancelled() && steps.scan.outcome == 'success' }}
       shell: bash
       # The gate proper. `saw scan` exits 1 when infected and 0 when clean, unconditionally;
       # rc=1 is treated as infected even if the report undercounts, so a verdict/report

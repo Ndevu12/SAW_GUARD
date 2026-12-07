@@ -65,8 +65,12 @@ def run_log(cfg: Config) -> int:
     return 0
 
 
+REMEDIATION_NOT_DELIVERED = 3
+
+
 def run_remediation(cfg: Config) -> int:
-    """Report what remediation came to. Takes the configuration. Returns 0."""
+    """Report what remediation came to. Takes the configuration. Returns 0 when saw delivered what
+    it could, else REMEDIATION_NOT_DELIVERED."""
     report = None
     if cfg.remediation_report:
         try:
@@ -79,8 +83,11 @@ def run_remediation(cfg: Config) -> int:
     warning = remediation.warning(came_to)
     if warning:
         print(warning)
+    history = remediation.history_warning(came_to)
+    if history:
+        print(history)
     _write(cfg.step_summary, remediation.summary_line(came_to), "a")
-    return 0
+    return 0 if remediation.delivered(came_to) else REMEDIATION_NOT_DELIVERED
 
 
 _COMMANDS = {"summary": run_summary, "log": run_log, "remediation": run_remediation}
