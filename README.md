@@ -28,12 +28,12 @@ jobs:
           fetch-depth: 0
       - uses: Ndevu12/SAW_GUARD@7d3ef571f0094c223902fcfc500838abc46e1d7b
         with:
-          version: '0.19.0'
+          version: '0.20.0'
           config-file: config/security.yml
 ```
 
 Here `7d3ef571…` is SAW Guard v0.2.0 and `3d3c42e5…` is `actions/checkout` v7.0.1. `version` pins
-the saw release, 0.19.0 here. `config-file` is
+the saw release, 0.20.0 here. `config-file` is
 your committed saw allowlist and is optional.
 
 `fetch-depth: 0` is required for evil-merge detection (it needs the full commit graph). Deploying
