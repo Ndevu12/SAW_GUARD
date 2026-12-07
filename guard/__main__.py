@@ -23,7 +23,7 @@ from guard.config import Config
 from guard.console import render_log
 from guard.origin import Change, GitAncestry, place
 from guard.report import load
-from guard.summary import for_comment, render
+from guard.summary import for_comment, for_step_summary, render
 
 
 def _load(cfg: Config) -> dict | None:
@@ -54,7 +54,7 @@ def run_summary(cfg: Config) -> int:
     # Append to the run page only when there's something to act on (avoid duplicating the scanner's
     # clean inventory that the scan step already wrote).
     if surface:
-        _write(cfg.step_summary, "\n" + body, "a")
+        _write(cfg.step_summary, "\n" + for_step_summary(body), "a")
     return 0
 
 
