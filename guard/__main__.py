@@ -49,8 +49,26 @@ def _write(path: str, text: str, mode: str) -> None:
         pass
 
 
+def _dating(history: GitHistory):
+    """`history.went_in`, but a finding git cannot date gets no date instead of costing the summary;
+    the first such failure is warned about."""
+    warned = []
+
+    def went_in(finding: dict):
+        try:
+            return history.went_in(finding)
+        except Exception as error:  # noqa: BLE001 — a date is never worth the summary
+            if not warned:
+                warned.append(True)
+                print(f"::warning title=SAW Guard summary::could not date a finding ({type(error).__name__}); "
+                      "the summary shows it without a date.")
+            return None
+    return went_in
+
+
 def run_summary(cfg: Config) -> int:
-    body, surface = render(_load(cfg), cfg, GitHistory(cfg.workspace or ".", cfg.environment).went_in)
+    dating = _dating(GitHistory(cfg.workspace or ".", cfg.environment))
+    body, surface = render(_load(cfg), cfg, dating)
     # Always write the shareable body (overwrite) — the PR-comment step reuses it, including a clean
     # body so a previously-red sticky comment updates to green.
     _write(cfg.summary_out, for_comment(body, cfg), "w")
