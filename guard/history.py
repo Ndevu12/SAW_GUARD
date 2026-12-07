@@ -10,6 +10,7 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -17,6 +18,7 @@ from datetime import datetime, timezone
 _COMMIT = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 _QUESTIONS_AT_MOST = 200  # one git call each; findings past this get no date
+_SECONDS_AT_MOST = 120    # all of git's time for dating; findings past it get no date
 
 # The checkout is the change under test, so git reads it without running anything it configures,
 # without reaching the network, and without replacements that would change what history holds.
@@ -39,13 +41,15 @@ class WentIn:
 
 class GitHistory:
     """Dates findings with git from the repository at `repo`, in the environment `env` less any
-    `GIT_*` variable. Each question is asked of git once, and at most 200 are asked."""
+    `GIT_*` variable. Each question is asked of git once; at most 200 are asked, within two
+    minutes in all."""
 
     def __init__(self, repo: str, env: Mapping[str, str]) -> None:
         self._repo = repo
         self._env = {**{k: v for k, v in env.items() if not k.startswith("GIT_")}, **_STORED_HISTORY}
         self._answers: dict[tuple, WentIn | None] = {}
         self._shallow: bool | None = None
+        self._deadline = time.monotonic() + _SECONDS_AT_MOST
 
     def went_in(self, finding: dict) -> WentIn | None:
         commit, path, line = finding.get("commit_sha"), finding.get("path"), finding.get("line")
@@ -79,7 +83,10 @@ class GitHistory:
         seconds = next((l.split(" ", 1)[1] for l in lines if l.startswith("committer-time ")), "")
         if not _COMMIT.fullmatch(commit) or "boundary" in lines or not seconds.isdigit():
             return None
-        date = datetime.fromtimestamp(int(seconds), timezone.utc).strftime("%Y-%m-%d")
+        try:  # a commit can carry any time; one no calendar date holds gets no date
+            date = datetime.fromtimestamp(int(seconds), timezone.utc).strftime("%Y-%m-%d")
+        except (ValueError, OverflowError, OSError):
+            return None
         return WentIn(commit[:12], date, LINE)
 
     def _is_shallow(self) -> bool:
@@ -89,10 +96,13 @@ class GitHistory:
         return self._shallow
 
     def _git(self, *args: str) -> subprocess.CompletedProcess | None:
+        left = self._deadline - time.monotonic()
+        if left <= 0:
+            return None
         settings = [part for setting in _SETTINGS for part in ("-c", setting)]
         try:
             return subprocess.run(["git", *settings, "-C", self._repo, *args], capture_output=True,
-                                  text=True, errors="replace", timeout=60, env=self._env)
+                                  text=True, errors="replace", timeout=min(60, left), env=self._env)
         except (OSError, subprocess.SubprocessError):
             return None
 

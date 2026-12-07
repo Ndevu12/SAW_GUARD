@@ -2,11 +2,13 @@
 """guard.history — when a finding went in, read with git, and nothing when git cannot say."""
 from __future__ import annotations
 
+import io
 import os
 import shutil
 import subprocess
 import tempfile
 import unittest
+import unittest.mock
 
 from guard import history
 from guard.config import Config
@@ -59,6 +61,16 @@ class FindingsAreDatedByGit(unittest.TestCase):
             with self.subTest(finding=finding):
                 self.assertIsNone(dated.went_in(finding))
 
+    def test_a_commit_time_no_calendar_holds_gives_no_date(self):
+        self._write("a.js", "one\nTWO\nthree\n")
+        _git(self.repo, "commit", "-q", "-am", "far", date="@300000000000 +0000")
+        self.assertIsNone(GitHistory(self.repo, os.environ).went_in({"path": "a.js", "line": 3}))
+
+    def test_past_its_time_budget_git_is_not_asked(self):
+        dated = GitHistory(self.repo, os.environ)
+        dated._deadline = 0
+        self.assertIsNone(dated.went_in({"path": "a.js", "line": 1}))
+
     def test_in_a_shallow_clone_a_file_is_not_dated(self):
         clone = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, clone, True)
@@ -76,6 +88,20 @@ class FindingsAreDatedByGit(unittest.TestCase):
         dated = GitHistory(self.repo, os.environ)
         answers = [dated.went_in({"path": "a.js", "line": n}) for n in range(1, history._QUESTIONS_AT_MOST + 5)]
         self.assertIsNone(answers[-1])
+
+
+class DatingNeverCostsTheSummary(unittest.TestCase):
+    def test_a_dating_failure_gives_no_date_and_warns_once(self):
+        from guard.__main__ import _dating
+
+        class Broken:
+            def went_in(self, finding):
+                raise RuntimeError("boom")
+        dating = _dating(Broken())
+        with unittest.mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+            self.assertIsNone(dating({}))
+            self.assertIsNone(dating({}))
+        self.assertEqual(out.getvalue().count("::warning title=SAW Guard summary::"), 1)
 
 
 class TheSummarySaysWhatAndWhen(unittest.TestCase):
