@@ -73,7 +73,7 @@ def _remediate(outcome: str, saw_status: int, action_path: str = str(_ROOT)
 
 
 
-def _fake_gh(folder: str, *, comments=(), pulls=(), artifacts=(), writes: int = 0) -> str:
+def _fake_gh(folder: str, *, comments=(), pulls=(), artifacts=(), writes: int = 0, refusal: str = "") -> str:
     """Put a `gh` on PATH that answers reads from JSON files with the real `jq`, refuses `/user`
     as the workflow token does, and ends writes with `writes`. Returns the file it logs calls to."""
     pathlib.Path(folder, "comments.json").write_text(json.dumps(list(comments)), encoding="utf-8")
@@ -96,7 +96,7 @@ if [ -n "$filter" ]; then
   exit 0
 fi
 case "$*" in *"/artifacts/"*"/zip") cat {folder}/artifact.zip; exit $? ;; esac
-cat >/dev/null; exit {writes}
+cat >/dev/null; printf '%s\\n' {json.dumps(refusal)} >&2; exit {writes}
 """, encoding="utf-8")
     gh.chmod(0o755)
     pathlib.Path(log).touch()
@@ -115,11 +115,11 @@ def _run(step: str, values: dict, environment: dict) -> subprocess.CompletedProc
 class ThePullRequestComment(unittest.TestCase):
     """The comment step of a pull request from this repository, against a fake `gh`."""
 
-    def _comment(self, comments: list, *, writes: int = 0) -> tuple[subprocess.CompletedProcess, str]:
+    def _comment(self, comments: list, *, writes: int = 0, refusal: str = "") -> tuple[subprocess.CompletedProcess, str]:
         folder = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, folder, True)
         pathlib.Path(folder, "summary.md").write_text("<!-- saw-guard-summary -->\nbody\n", encoding="utf-8")
-        log = _fake_gh(folder, comments=comments, writes=writes)
+        log = _fake_gh(folder, comments=comments, writes=writes, refusal=refusal)
         ran = _run(_step("SAW Guard — sticky PR comment"), {},
                    {"PATH": folder + os.pathsep + os.environ["PATH"], "SAW_GUARD_REPORTS_DIR": folder,
                     "GITHUB_REPOSITORY": "o/r", "VERDICT": "infected", "PR_NUMBER": "5",
@@ -137,11 +137,19 @@ class ThePullRequestComment(unittest.TestCase):
         self.assertNotIn("--method PATCH", calls)
         self.assertIn("--method POST repos/o/r/issues/5/comments", calls)
 
-    def test_without_permission_to_comment_it_warns(self):
-        ran, _ = self._comment([], writes=1)
-        self.assertEqual(ran.returncode, 0)
-        self.assertIn("::warning title=SAW Guard PR comment::", ran.stdout)
-        self.assertIn("pull-requests: write", ran.stdout)
+    def test_a_refused_comment_says_why(self):
+        for refusal, says in (("gh: Resource not accessible by integration (HTTP 403)", "pull-requests: write"),
+                              ("gh: Not Found (HTTP 404)", "pull-requests: write"),
+                              ("gh: You have exceeded a secondary rate limit (HTTP 403)", "rate-limited"),
+                              ("gh: Validation Failed (HTTP 422)", "refused the comment's content (HTTP 422)"),
+                              ("::error::gh: Server Error (HTTP 502)", "(HTTP 502) — see this step's log"),
+                              ("", "no answer from GitHub")):
+            with self.subTest(refusal=refusal):
+                ran, _ = self._comment([], writes=1, refusal=refusal)
+                self.assertEqual(ran.returncode, 0)
+                self.assertIn("::warning title=SAW Guard PR comment::", ran.stdout)
+                self.assertIn(says, ran.stdout)
+                self.assertNotIn("\n::error::", "\n" + ran.stdout)
 
 
 _COMPANION = (_ROOT / "comment" / "action.yml").read_text(encoding="utf-8")
