@@ -118,6 +118,19 @@ def _history_sections(placed: list[tuple[dict, Placed]], cfg: Config) -> list[st
 
 
 COMMENT_LIMIT = 60000  # GitHub refuses a comment over 65536 characters
+STEP_SUMMARY_LIMIT = 1_000_000  # GitHub refuses a step's summary over 1 MiB
+
+
+def _cut(body: str, room: int, tail: str, size: Callable[[str], int]) -> str:
+    """Cut ``body`` at a line so it and ``tail`` fit in ``room`` as ``size`` measures, closing an
+    open code fence."""
+    budget = room - size(tail) - size("\n```")
+    kept = body
+    while kept and size(kept) > budget:
+        kept = kept[:max(0, len(kept) - (size(kept) - budget))].rsplit("\n", 1)[0]
+    if kept.count("```") % 2:
+        kept += "\n```"
+    return kept + tail
 
 
 def for_comment(body: str, cfg: Config, limit: int = COMMENT_LIMIT) -> str:
@@ -129,10 +142,20 @@ def for_comment(body: str, cfg: Config, limit: int = COMMENT_LIMIT) -> str:
            if cfg.server_url and cfg.repository and cfg.run_id.isdigit() else "")
     tail = ("\n\n_The rest is in this run's summary"
             + (f": [{sanitize(run, 300)}]({sanitize(run, 300)})" if run else "") + "._\n")
-    kept = body[:limit - len(tail) - 8].rsplit("\n", 1)[0]
-    if kept.count("```") % 2:
-        kept += "\n```"
-    return kept + tail
+    return _cut(body, limit, tail, len)
+
+
+def _utf8_size(text: str) -> int:
+    return len(text.encode("utf-8", "surrogatepass"))
+
+
+def for_step_summary(body: str, limit: int = STEP_SUMMARY_LIMIT) -> str:
+    """Fit ``body`` into a step summary, which GitHub measures in bytes: cut at a line, close an
+    open code fence, and point to the log for the rest."""
+    if _utf8_size(body) <= limit:
+        return body
+    tail = "\n\n_The rest is in this run's log, in the step that renders the full scan report._\n"
+    return _cut(body, limit, tail, _utf8_size)
 
 
 def render(payload: dict | None, cfg: Config,
