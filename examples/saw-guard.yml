@@ -18,5 +18,5 @@ jobs:
           fetch-depth: 0
       - uses: Ndevu12/SAW_GUARD@7d3ef571f0094c223902fcfc500838abc46e1d7b
         with:
-          version: '0.19.0'
+          version: '0.20.0'
           config-file: config/security.yml

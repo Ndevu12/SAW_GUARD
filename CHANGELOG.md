@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.3.0] — 2026-12-07
+
 ### Added
 
 - Each finding in the summary and PR comment says what it flags and when it went in: its commit, the commit that last wrote its line, or the commit that last changed its file. It needs a full checkout (`fetch-depth: 0`).
@@ -14,9 +16,11 @@ All notable changes to this project are documented here. The format is based on
 
 ### Changed
 
-- With a saw that reports when each finding went in (`went_in` in `saw scan --json`), the summary
-  and PR comment show saw's date, including the commit that added the text a finding matched. With
-  an older saw, SAW Guard still reads the dates with git.
+- SAW Guard runs saw 0.20.0: the README, the example and this repository's own gate pin it, and an
+  empty `version` installs it. saw 0.19.0 stays locked for workflows that pin it.
+- With a saw that reports when each finding went in (`went_in` in `saw scan --json`, from saw 0.20.0),
+  the summary and PR comment show saw's date, including the commit that added the text a finding
+  matched. With an older saw, SAW Guard still reads the dates with git.
 - When the PR comment cannot be posted, the warning says why: a missing `pull-requests: write`, GitHub's rate limit, or content GitHub refused.
 - The summary and PR comment list every finding and say the repository needs remediation, whether or not the pull request brought it (#42).
 - The PR comment is posted on every pull request; the `pr-comment` input is removed. It needs `pull-requests: write`, and the run warns when it cannot comment. Only a comment the token's own account wrote is updated.
@@ -114,7 +118,8 @@ All notable changes to this project are documented here. The format is based on
 - Initial release: install the published [`stayawakebot`](https://pypi.org/project/stayawakebot/)
   scanner and gate CI on its verdict.
 
-[Unreleased]: https://github.com/Ndevu12/SAW_GUARD/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/Ndevu12/SAW_GUARD/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/Ndevu12/SAW_GUARD/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Ndevu12/SAW_GUARD/compare/v0.1.4...v0.2.0
 [0.1.4]: https://github.com/Ndevu12/SAW_GUARD/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/Ndevu12/strix/compare/v0.1.2...v0.1.3
