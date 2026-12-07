@@ -7,6 +7,7 @@
 # summary reads only its report. Never fails the job; without the scan, findings in files stay
 # with the pull request.
 set +e -o pipefail
+rm -f "$BASE_SCAN"
 command -v gh >/dev/null 2>&1 || { echo "SAW Guard: 'gh' is not installed, so the base branch's scan was not looked up."; exit 0; }
 [[ "$BASE_SHA" =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ ]] || exit 0
 export BASE_SHA BASE_REF GITHUB_REPOSITORY

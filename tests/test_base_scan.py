@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import subprocess
 import tempfile
 import unittest
 import zipfile
@@ -27,16 +28,24 @@ def _scan(*findings, any_error=False):
             "results": [{"infected": True, "findings": list(findings)}]}
 
 
-class _NoGit:
+class _Git:
+    """Every file is unchanged from the base except those in `changed`."""
+
+    def __init__(self, changed=()):
+        self.changed = set(changed)
+
     def contains(self, tip, commit):
         return None
 
     def branches_with(self, commit):
         return []
 
+    def unchanged(self, base, path):
+        return path not in self.changed
 
-def _placed(pr_findings, base):
-    return [place(f, Change(base=BASE_SHA), _NoGit(), base).origin for f in pr_findings]
+
+def _placed(pr_findings, base, git=None):
+    return [place(f, Change(base=BASE_SHA), git or _Git(), base).origin for f in pr_findings]
 
 
 class TheBaseScanPlacesFindingsInFiles(unittest.TestCase):
@@ -45,6 +54,15 @@ class TheBaseScanPlacesFindingsInFiles(unittest.TestCase):
 
     def test_one_more_than_the_base_held_is_this_change(self):
         self.assertEqual(_placed([_file(), _file()], BaseScan(_scan(_file()))), [BASE_FILES, THIS_CHANGE])
+
+    def test_a_file_the_pull_request_changed_is_this_change_even_when_the_base_held_it(self):
+        self.assertEqual(_placed([_file()], BaseScan(_scan(_file())), _Git(changed={"a.js"})), [THIS_CHANGE])
+
+    def test_when_git_cannot_say_the_file_is_unchanged_it_is_this_change(self):
+        class Unknown(_Git):
+            def unchanged(self, base, path):
+                return None
+        self.assertEqual(_placed([_file()], BaseScan(_scan(_file())), Unknown()), [THIS_CHANGE])
 
     def test_another_file_or_signature_is_this_change(self):
         base = BaseScan(_scan(_file()))
@@ -79,18 +97,38 @@ class OnlyACompletedScanIsUsed(unittest.TestCase):
         self.assertIsNone(BaseScan.from_artifact(""))
 
     def test_the_summary_says_which_findings_the_base_already_had(self):
-        self._zip(_scan(_file()))
+        repo = os.path.join(self.folder, "repo")
+        git = ["git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]
+        env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+        run = lambda *a: subprocess.run([*git, *a], check=True, capture_output=True, text=True, env=env).stdout.strip()
+        os.mkdir(repo)
+        run("init", "-q")
+        for name in ("a.js", "changed.js"):
+            with open(os.path.join(repo, name), "w", encoding="utf-8") as fh:
+                fh.write("old\n")
+        run("add", "-A")
+        run("commit", "-q", "-m", "base")
+        base_sha = run("rev-parse", "HEAD")
+        for name in ("changed.js", "new.js"):
+            with open(os.path.join(repo, name), "w", encoding="utf-8") as fh:
+                fh.write("new\n")
+        run("add", "-A")
+        run("commit", "-q", "-m", "pr")
+        self._zip(_scan(_file(), _file("changed.js")))
         report = os.path.join(self.folder, "latest.json")
         with open(report, "w", encoding="utf-8") as fh:
-            json.dump(_scan(_file(), _file("new.js")), fh)
+            json.dump(_scan(_file(), _file("changed.js"), _file("new.js")), fh)
         out = os.path.join(self.folder, "summary.md")
         run_summary(Config(redacted_report=report, summary_out=out, verdict="infected", scan_rc="1",
-                           base_sha=BASE_SHA, base_ref="main", base_scan=self.zip, workspace=self.folder))
+                           base_sha=base_sha, base_ref="main", base_scan=self.zip, workspace=repo,
+                           environment=os.environ))
         with open(out, encoding="utf-8") as fh:
             body = fh.read()
         findings, base = body.split("### Already in `main`")
         self.assertIn("`new.js`", findings)
+        self.assertIn("`changed.js`", findings)
         self.assertIn("`a.js`", base.split("### What to do")[0])
+        self.assertNotIn("`a.js`", findings)
         self.assertNotIn("No scan of", body)
 
 

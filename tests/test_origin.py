@@ -118,6 +118,23 @@ class GitPlacesRealCommits(unittest.TestCase):
         self.assertEqual(place(_finding(self.on_pr), Change(base=self.base), GitAncestry(clone, os.environ)),
                          Placed(THIS_CHANGE))
 
+    def test_a_file_is_unchanged_only_when_it_is_the_same_and_its_path_is_literal(self):
+        _git(self.repo, "switch", "-q", "main")
+        for name, text in (("same.js", "x"), ("edit.js", "x"), ("[e]dit.js", "x")):
+            with open(os.path.join(self.repo, name), "w", encoding="utf-8") as fh:
+                fh.write(text)
+        _git(self.repo, "add", "-A")
+        _git(self.repo, "commit", "-q", "-m", "files")
+        base = _git(self.repo, "rev-parse", "HEAD")
+        with open(os.path.join(self.repo, "edit.js"), "w", encoding="utf-8") as fh:
+            fh.write("y")
+        _git(self.repo, "commit", "-q", "-am", "edit")
+        ancestry = GitAncestry(self.repo, os.environ)
+        self.assertIs(ancestry.unchanged(base, "same.js"), True)
+        self.assertIs(ancestry.unchanged(base, "edit.js"), False)
+        self.assertIs(ancestry.unchanged(base, "[e]dit.js"), True)
+        self.assertIsNone(ancestry.unchanged("4" * 40, "same.js"))
+
 
 class GitIsAskedEachQuestionOnce(unittest.TestCase):
     def test_repeated_questions_reuse_the_answer(self):

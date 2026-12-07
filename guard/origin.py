@@ -3,8 +3,8 @@
 
 A finding from history names its commit. Git on the checkout says whether that commit is already
 in the base branch, only on other branches, or brought by this change. A finding in a file is in
-the base when the base commit's own scan held it. Anything that cannot be placed for certain
-counts as brought by this change.
+the base when the file is the same in the base commit and the base commit's own scan held it.
+Anything that cannot be placed for certain counts as brought by this change.
 """
 from __future__ import annotations
 
@@ -42,6 +42,10 @@ class Ancestry(Protocol):
     def branches_with(self, commit: str) -> list[str]:
         """The branches whose history holds `commit`."""
 
+    def unchanged(self, base: str, path: str) -> bool | None:
+        """Whether the file at `path` is the same in `base` as in the change; None when git
+        cannot say."""
+
 
 @dataclass(frozen=True)
 class Change:
@@ -63,7 +67,10 @@ def place(finding: dict, change: Change, ancestry: Ancestry,
     found, the base commit's own scan."""
     commit = finding.get("commit_sha")
     if commit is None:
-        return Placed(BASE_FILES) if base_findings and base_findings.holds(finding) else Placed(THIS_CHANGE)
+        path = finding.get("path")
+        in_base = (base_findings is not None and isinstance(path, str) and _COMMIT.fullmatch(change.base)
+                   and ancestry.unchanged(change.base, path) is True and base_findings.holds(finding))
+        return Placed(BASE_FILES) if in_base else Placed(THIS_CHANGE)
     if not isinstance(commit, str) or not _COMMIT.fullmatch(commit):
         return Placed(THIS_CHANGE)
     if _COMMIT.fullmatch(change.base) and ancestry.contains(change.base, commit) is True:
@@ -83,6 +90,7 @@ class GitAncestry:
         self._contains: dict[tuple[str, str], bool | None] = {}
         self._branches: dict[str, list[str]] = {}
         self._shallow: bool | None = None
+        self._unchanged: dict[tuple[str, str], bool | None] = {}
 
     def contains(self, tip: str, commit: str) -> bool | None:
         if (tip, commit) not in self._contains:
@@ -97,6 +105,13 @@ class GitAncestry:
             ran = self._git("rev-parse", "--is-shallow-repository")
             self._shallow = not ran or ran.returncode != 0 or ran.stdout.strip() != "false"
         return self._shallow
+
+    def unchanged(self, base: str, path: str) -> bool | None:
+        if (base, path) not in self._unchanged:
+            ran = self._git("diff", "--quiet", "--no-ext-diff", "--no-textconv", base, "HEAD", "--",
+                            f":(literal){path}")
+            self._unchanged[base, path] = {0: True, 1: False}.get(ran.returncode) if ran else None
+        return self._unchanged[base, path]
 
     def branches_with(self, commit: str) -> list[str]:
         if commit not in self._branches:

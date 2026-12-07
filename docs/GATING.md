@@ -21,8 +21,8 @@ the history still holds a payload.
 
 A finding in a file names no commit. On every push, the gate keeps its scan as the
 `saw-guard-base-scan` artifact; on a pull request, a finding in a file is placed in the base when
-the scan kept by the push of the base commit to the base branch holds the same signature in the
-same file, as many times. Only such a run is used, never one a pull request can make. Without it,
+the pull request left that file as it is in the base commit, and the scan kept by the push of the
+base commit to the base branch holds the same signature in the same file, as many times. Only such a run is used, never one a pull request can make. Without it,
 or without `actions: read`, findings in files count as the pull request's, and the summary says the
 base's scan was not found.
 

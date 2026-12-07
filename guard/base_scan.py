@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """The base commit's own scan, kept by the gate's run on a push to the base branch.
 
-A finding in a file names no commit, so it is placed in the base only when the base's whole scan
-held the same finding: the same signature in the same file, counted, so a second one a pull
-request adds to an infected file is still the pull request's.
+A finding in a file names no commit, so it is placed in the base only when the file is unchanged
+from the base commit and the base's whole scan held the same finding: the same signature in the
+same file, counted.
 """
 from __future__ import annotations
 

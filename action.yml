@@ -339,6 +339,7 @@ runs:
     # the base commit's own scan held it. Only a completed run of a push to the base branch, in this
     # repository, at the base commit, may answer; a pull request's run cannot make one.
     - name: SAW Guard — fetch the base branch's own scan (pull requests with findings)
+      id: base-scan
       if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.scan.outcome == 'success' && steps.scan.outputs.findings != '0' }}
       shell: bash
       env:
@@ -363,7 +364,7 @@ runs:
         SAW_GUARD_CONFIG_INPUT: ${{ inputs.config-file }}
         SAW_GUARD_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         SAW_GUARD_BASE_REF: ${{ github.event.pull_request.base.ref }}
-        SAW_GUARD_BASE_SCAN: ${{ runner.temp }}/saw-guard-base-scan.zip
+        SAW_GUARD_BASE_SCAN: ${{ steps.base-scan.outcome == 'success' && format('{0}/saw-guard-base-scan.zip', runner.temp) || '' }}
       run: |
         set +e
         reports_dir="$SAW_GUARD_REPORTS_DIR"   # exported once by the scan step (single source of truth)

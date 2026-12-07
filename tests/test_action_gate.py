@@ -257,6 +257,18 @@ class TheBaseScanComesOnlyFromAPushToTheBase(unittest.TestCase):
                 self.assertFalse(target.exists())
                 self.assertIn("stay with this pull request", ran.stdout)
 
+    def test_a_file_left_before_the_lookup_is_never_used(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        _fake_gh(folder, runs=[])
+        planted = pathlib.Path(folder, "base.zip")
+        planted.write_bytes(b"planted")
+        subprocess.run(["bash", str(_ROOT / "scripts" / "fetch-base-scan.sh")], capture_output=True, timeout=60,
+                       env={**os.environ, "PATH": folder + os.pathsep + os.environ["PATH"],
+                            "GITHUB_REPOSITORY": "o/r", "BASE_SHA": self.BASE, "BASE_REF": "main",
+                            "BASE_SCAN": str(planted)})
+        self.assertFalse(planted.exists())
+
     def test_without_permission_to_read_runs_it_says_which_permission(self):
         ran, _, target = self._run(runs=None)
         self.assertEqual(ran.returncode, 0)
@@ -272,6 +284,8 @@ class TheCommentGoesWhereItsTokenCanWrite(unittest.TestCase):
         self.assertIn("name: saw-guard-base-scan", keep)
         self.assertIn("github.event_name == 'pull_request'",
                       _step("SAW Guard — fetch the base branch's own scan"))
+        self.assertIn("SAW_GUARD_BASE_SCAN: ${{ steps.base-scan.outcome == 'success' &&",
+                      _step("SAW Guard — actionable findings summary"))
 
     def test_this_repository_comments_and_a_fork_keeps_the_report(self):
         self.assertIn("github.event.pull_request.head.repo.full_name == github.repository",
