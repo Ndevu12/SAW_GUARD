@@ -9,6 +9,8 @@ Three commands, each an imperative shell around a pure renderer:
     (issue #12).
   * ``python3 -m guard remediation`` — set the ``remediation`` output, warn when remediation fell
     short of a pull request, and say what it came to in the step summary (issue #26).
+  * ``python3 -m guard report-comment`` — render the PR comment from the report in a fork's gate-run
+    artifact zip, for a pull request from a fork.
 
 Run with the repo root on ``PYTHONPATH`` (the action passes ``PYTHONPATH=$GITHUB_ACTION_PATH``).
 Every effect is best-effort: the visibility layer is strictly additive, so a missing/unwritable sink
@@ -17,8 +19,10 @@ or an unreadable report must never fail the job (the action.yml steps also guard
 from __future__ import annotations
 
 import sys
+from dataclasses import replace
 
 from guard import remediation
+from guard.artifact import read_report
 from guard.config import Config
 from guard.console import render_log
 from guard.origin import Change, GitAncestry, place
@@ -92,7 +96,28 @@ def run_remediation(cfg: Config) -> int:
     return 0 if remediation.delivered(came_to) else REMEDIATION_NOT_DELIVERED
 
 
-_COMMANDS = {"summary": run_summary, "log": run_log, "remediation": run_remediation}
+def verdict_of(payload: dict | None) -> str:
+    """The verdict a scan report states, or "" when there is no report to read."""
+    if payload is None:
+        return ""
+    return ("infected" if payload.get("any_infected") is True else
+            "suspicious" if payload.get("any_suspicious") is True else "clean")
+
+
+def run_report_comment(cfg: Config) -> int:
+    """Render the PR comment from the report in a fork's gate-run artifact, and print the verdict
+    it states. Returns 0."""
+    payload = read_report(cfg.comment_artifact)
+    verdict = verdict_of(payload)
+    stated = replace(cfg, verdict=verdict, scan_rc={"": "", "infected": "1"}.get(verdict, "0"))
+    body, _ = render(payload, stated)
+    _write(cfg.summary_out, for_comment(body, cfg), "w")
+    print(verdict)
+    return 0
+
+
+_COMMANDS = {"summary": run_summary, "log": run_log, "remediation": run_remediation,
+             "report-comment": run_report_comment}
 
 
 def main(argv: list[str] | None = None) -> int:
