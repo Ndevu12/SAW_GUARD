@@ -50,7 +50,7 @@ def _write(path: str, text: str, mode: str) -> None:
 
 
 def run_summary(cfg: Config) -> int:
-    ancestry, change = GitAncestry(cfg.workspace or "."), Change(base=cfg.base_sha)
+    ancestry, change = GitAncestry(cfg.workspace or ".", cfg.environment), Change(base=cfg.base_sha)
     body, surface = render(_load(cfg), cfg, lambda f: place(f, change, ancestry))
     # Always write the shareable body (overwrite) — the PR-comment step reuses it, including a clean
     # body so a previously-red sticky comment updates to green.

@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Mapping
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, field, fields
 
 # field name → environment variable name.
 _ENV = {
@@ -64,9 +64,11 @@ class Config:
     server_url: str = ""
     repository: str = ""
     run_id: str = ""
+    environment: Mapping[str, str] = field(default_factory=dict, repr=False)  # for child processes
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> "Config":
         env = os.environ if env is None else env
         defaults = {f.name: f.default for f in fields(cls)}
-        return cls(**{field: env.get(var, defaults[field]) for field, var in _ENV.items()})
+        return cls(**{field: env.get(var, defaults[field]) for field, var in _ENV.items()},
+                   environment=dict(env))
