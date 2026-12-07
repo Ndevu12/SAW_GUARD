@@ -23,5 +23,17 @@ class EveryPythonCallIgnoresTheWorkingDirectory(unittest.TestCase):
                 self.assertTrue({"-I", "-P"} & set(flags), f"action.yml:{number} {code[:90]}")
 
 
+
+class EveryStepThatRunsSawUsesASafePath(unittest.TestCase):
+    def test_each_saw_step_sets_pythonsafepath(self):
+        steps = re.split(r"\n    - name: ", _ACTION.read_text(encoding="utf-8"))[1:]
+        running = [step for step in steps
+                   if re.search(r"^\s+(?:[^#\n]*[\s(])?saw (?:scan|fix|--version)", step, re.M)]
+        self.assertEqual(len(running), 3)
+        for step in running:
+            with self.subTest(step=step.splitlines()[0]):
+                self.assertRegex(step, r"\n        PYTHONSAFEPATH: '1'")
+
+
 if __name__ == "__main__":
     unittest.main()
