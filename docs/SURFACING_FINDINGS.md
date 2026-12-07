@@ -12,6 +12,7 @@ permissions:
   contents: read
   security-events: write   # ONLY if upload-sarif: true — lets SARIF reach code scanning
   pull-requests: write     # lets the PR comment be posted
+  actions: read            # finds the base branch's own scan for the summary
 
     steps:
       - uses: actions/checkout@v4
@@ -40,6 +41,9 @@ flip the repo-default token to read/write:
   stay on `contents: read`.
 - The PR comment, posted on every pull request → `pull-requests: write`. GitHub has no
   comment-only permission. Without it, or on a pull request from a fork, the run warns instead.
+- Telling findings already in the base's files apart → `actions: read`, to find the scan the gate
+  kept on the last push to the base branch. Without it the summary counts them as the pull
+  request's and says so.
 - `upload-artifact: true` → **no extra permission** (artifact upload uses the Actions runtime token,
   which works even on fork PRs).
 

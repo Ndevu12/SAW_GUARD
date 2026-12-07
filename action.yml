@@ -335,6 +335,19 @@ runs:
     # `continue-on-error`, so each `run:` step swallows its own failures with `|| ::notice::` and
     # ends `exit 0` — a missing permission, a fork PR, or even a bug degrades to a notice.
 
+    # A finding in a file names no commit, so on a pull request it is placed in the base only when
+    # the base commit's own scan held it. Only a completed run of a push to the base branch, in this
+    # repository, at the base commit, may answer; a pull request's run cannot make one.
+    - name: SAW Guard — fetch the base branch's own scan (pull requests with findings)
+      if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.scan.outcome == 'success' && steps.scan.outputs.findings != '0' }}
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        BASE_REF: ${{ github.event.pull_request.base.ref }}
+        BASE_SCAN: ${{ runner.temp }}/saw-guard-base-scan.zip
+      run: bash "$GITHUB_ACTION_PATH/scripts/fetch-base-scan.sh"
+
     - name: SAW Guard — actionable findings summary (step summary + PR-comment source)
       if: always()
       shell: bash
@@ -350,6 +363,7 @@ runs:
         SAW_GUARD_CONFIG_INPUT: ${{ inputs.config-file }}
         SAW_GUARD_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         SAW_GUARD_BASE_REF: ${{ github.event.pull_request.base.ref }}
+        SAW_GUARD_BASE_SCAN: ${{ runner.temp }}/saw-guard-base-scan.zip
       run: |
         set +e
         reports_dir="$SAW_GUARD_REPORTS_DIR"   # exported once by the scan step (single source of truth)
@@ -428,6 +442,17 @@ runs:
         if-no-files-found: ignore
         overwrite: true
         retention-days: 7
+
+    - name: SAW Guard — keep this scan for pull requests into this branch
+      if: ${{ !cancelled() && github.event_name == 'push' && steps.scan.outcome == 'success' }}
+      continue-on-error: true
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4.6.2
+      with:
+        name: saw-guard-base-scan
+        path: ${{ env.SAW_GUARD_REPORTS_DIR }}/latest.json
+        if-no-files-found: ignore
+        overwrite: true
+        retention-days: 90
 
     - name: SAW Guard — sticky PR comment with remediation guidance (best-effort, additive)
       if: ${{ !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}

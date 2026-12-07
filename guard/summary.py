@@ -19,7 +19,7 @@ from collections.abc import Callable
 
 from guard.config import Config
 from guard.markdown import code, plain, sanitize, yaml_dq
-from guard.origin import BASE, OTHER_BRANCHES, THIS_CHANGE, Placed
+from guard.origin import BASE, BASE_FILES, OTHER_BRANCHES, THIS_CHANGE, Placed
 from guard.report import iter_findings
 
 _HISTORY_STEPS = ("https://github.com/Ndevu12/SAW_GUARD/blob/main/docs/REMEDIATION.md"
@@ -106,6 +106,14 @@ def _history_sections(placed: list[tuple[dict, Placed]], cfg: Config) -> list[st
                 f"[When the history carries it]({_HISTORY_STEPS}) describes. They fail every pull request "
                 f"until it is.", ""]
         out += [_finding_line(f) for f in base]
+    in_files = [f for f, p in placed if p.origin == BASE_FILES]
+    if in_files:
+        branch = code(cfg.base_ref or "the base branch")
+        out += ["", f"### Already in {branch}", "",
+                f"The scan of {branch} at the commit this pull request is based on found these too. "
+                f"This pull request did not bring them and cannot remove them; clean them on {branch}. "
+                f"They fail every pull request until it is.", ""]
+        out += [_finding_line(f) for f in in_files]
     others = [(f, p) for f, p in placed if p.origin == OTHER_BRANCHES]
     if others:
         out += ["", "### Only on other branches", "",
@@ -159,7 +167,8 @@ def for_step_summary(body: str, limit: int = STEP_SUMMARY_LIMIT) -> str:
 
 
 def render(payload: dict | None, cfg: Config,
-           where: Callable[[dict], Placed] = lambda _f: Placed(THIS_CHANGE)) -> tuple[str, bool]:
+           where: Callable[[dict], Placed] = lambda _f: Placed(THIS_CHANGE),
+           base_scan_found: bool = True) -> tuple[str, bool]:
     """Return (markdown_body, should_surface). ``should_surface`` is False only for a genuinely
     clean, completed scan — the caller then updates an existing sticky comment but neither
     creates one nor spams the step summary. ``where`` says where each finding came from."""
@@ -213,6 +222,10 @@ def render(payload: dict | None, cfg: Config,
     if brought:
         out += ["### Findings"]
         out += [_finding_line(f) for f in brought]
+        if not base_scan_found and any(f.get("commit_sha") is None for f in brought):
+            out += ["", f"_No scan of {code(cfg.base_ref or 'the base branch')} at this pull request's "
+                        f"base commit was found, so findings in files are counted as this pull "
+                        f"request's._"]
     out += _history_sections(placed, cfg)
 
     out += ["", "### What to do", "",

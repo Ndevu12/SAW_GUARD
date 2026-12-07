@@ -73,13 +73,17 @@ def _remediate(outcome: str, saw_status: int, action_path: str = str(_ROOT)
 
 
 
-def _fake_gh(folder: str, *, comments=(), pulls=(), artifacts=(), writes: int = 0, refusal: str = "") -> str:
+def _fake_gh(folder: str, *, comments=(), pulls=(), artifacts=(), runs=None, writes: int = 0,
+             refusal: str = "") -> str:
     """Put a `gh` on PATH that answers reads from JSON files with the real `jq`, refuses `/user`
     as the workflow token does, and ends writes with `writes`. Returns the file it logs calls to."""
     pathlib.Path(folder, "comments.json").write_text(json.dumps(list(comments)), encoding="utf-8")
     pathlib.Path(folder, "pulls.json").write_text(json.dumps(list(pulls)), encoding="utf-8")
     pathlib.Path(folder, "artifacts.json").write_text(json.dumps({"artifacts": list(artifacts)}),
                                                       encoding="utf-8")
+    pathlib.Path(folder, "runs.json").write_text(json.dumps({"workflow_runs": list(runs or [])}),
+                                                 encoding="utf-8")
+    runs_answer = "" if runs is not None else 'echo "gh: Resource not accessible by integration (HTTP 403)" >&2; exit 1' 
     log = os.path.join(folder, "gh.log")
     gh = pathlib.Path(folder, "gh")
     gh.write_text(f"""#!/bin/sh
@@ -89,6 +93,8 @@ filter=""; prev=""
 for a in "$@"; do [ "$prev" = "--jq" ] && filter="$a"; prev="$a"; done
 if [ -n "$filter" ]; then
   case "$*" in
+    *"/actions/runs "*) {runs_answer}
+                       jq -r "$filter" {folder}/runs.json ;;
     *"/pulls "*) jq -r "$filter" {folder}/pulls.json ;;
     *"/artifacts "*) jq -r "$filter" {folder}/artifacts.json ;;
     *) jq -r "$filter" {folder}/comments.json ;;
@@ -212,7 +218,61 @@ class AForkPullRequestIsCommentedOnFromASecondWorkflow(unittest.TestCase):
                 self.assertNotIn("--method POST", calls)
 
 
+@unittest.skipUnless(shutil.which("jq"), "the lookup needs jq, as GitHub's runners have")
+class TheBaseScanComesOnlyFromAPushToTheBase(unittest.TestCase):
+    """scripts/fetch-base-scan.sh against a fake `gh`."""
+
+    BASE = "ab" * 20
+
+    def _run(self, *, runs=None, artifacts=({"id": 77, "name": "saw-guard-base-scan", "expired": False,
+                                               "size_in_bytes": 500},)):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        pathlib.Path(folder, "artifact.zip").write_bytes(b"PK zip")
+        log = _fake_gh(folder, runs=runs, artifacts=artifacts)
+        target = pathlib.Path(folder, "base.zip")
+        ran = subprocess.run(["bash", str(_ROOT / "scripts" / "fetch-base-scan.sh")], capture_output=True,
+                             text=True, timeout=60,
+                             env={**os.environ, "PATH": folder + os.pathsep + os.environ["PATH"],
+                                  "GITHUB_REPOSITORY": "o/r", "BASE_SHA": self.BASE, "BASE_REF": 'ma"in',
+                                  "BASE_SCAN": str(target)})
+        return ran, pathlib.Path(log).read_text(encoding="utf-8"), target
+
+    def _push(self, run_id=5, **changes):
+        return {"id": run_id, "event": "push", "head_sha": self.BASE, "head_branch": 'ma"in',
+                "head_repository": {"full_name": "o/r"}, **changes}
+
+    def test_the_push_run_at_the_base_commit_answers(self):
+        ran, calls, target = self._run(runs=[self._push()])
+        self.assertEqual(ran.returncode, 0)
+        self.assertIn("actions/runs/5/artifacts", calls)
+        self.assertEqual(target.read_bytes(), b"PK zip")
+
+    def test_no_other_run_answers(self):
+        for other in ({"event": "pull_request"}, {"head_sha": "cd" * 20}, {"head_branch": "main"},
+                      {"head_repository": {"full_name": "fork/r"}}):
+            with self.subTest(other=other):
+                ran, calls, target = self._run(runs=[self._push(**other)])
+                self.assertNotIn("/artifacts", calls)
+                self.assertFalse(target.exists())
+                self.assertIn("stay with this pull request", ran.stdout)
+
+    def test_without_permission_to_read_runs_it_says_which_permission(self):
+        ran, _, target = self._run(runs=None)
+        self.assertEqual(ran.returncode, 0)
+        self.assertIn("actions: read", ran.stdout)
+        self.assertFalse(target.exists())
+
+
 class TheCommentGoesWhereItsTokenCanWrite(unittest.TestCase):
+    def test_a_push_keeps_its_scan_and_a_pull_request_looks_it_up(self):
+        keep = _step("SAW Guard — keep this scan for pull requests into this branch")
+        self.assertIn("github.event_name == 'push'", keep)
+        self.assertIn("continue-on-error: true", keep)
+        self.assertIn("name: saw-guard-base-scan", keep)
+        self.assertIn("github.event_name == 'pull_request'",
+                      _step("SAW Guard — fetch the base branch's own scan"))
+
     def test_this_repository_comments_and_a_fork_keeps_the_report(self):
         self.assertIn("github.event.pull_request.head.repo.full_name == github.repository",
                       _step("SAW Guard — sticky PR comment"))

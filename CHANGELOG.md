@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- On a pull request, a finding in a file that the base branch already had is shown as already in the base, using the scan the gate keeps on each push to the base branch. Give the job `actions: read` for this (#42).
 - Pull requests from forks get the PR comment too, through a second workflow you add from
   `examples/saw-guard-comment.yml`. It never checks out the fork's code.
 - On a pull request, the summary and PR comment say whether each finding is already in the base branch's history, only on other branches, or brought by the pull request, and what to do. All of them still fail the pull request (#42).

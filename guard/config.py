@@ -19,7 +19,8 @@ from dataclasses import dataclass, field, fields
 # field name → environment variable name.
 _ENV = {
     "redacted_report": "SAW_GUARD_REDACTED",     # scanner's REDACTED latest.json (preferred data source)
-    "comment_artifact": "SAW_GUARD_COMMENT_ARTIFACT",  # a fork's gate-run report, zipped (untrusted)
+    "comment_artifact": "SAW_GUARD_COMMENT_ARTIFACT",
+    "base_scan": "SAW_GUARD_BASE_SCAN",           # the base commit's own scan, zipped (from a push run)  # a fork's gate-run report, zipped (untrusted)
     "full_report": "SAW_GUARD_REPORT",           # full-evidence report.json (fallback; evidence never rendered)
     "summary_out": "SAW_GUARD_SUMMARY_OUT",       # where the shareable body is written (PR comment reuses it)
     "step_summary": "GITHUB_STEP_SUMMARY",    # the run-page step summary (GitHub-provided)
@@ -46,6 +47,7 @@ class Config:
     """The renderer's inputs, resolved from the environment exactly once."""
     redacted_report: str = ""
     comment_artifact: str = ""
+    base_scan: str = ""
     full_report: str = ""
     summary_out: str = ""
     step_summary: str = ""

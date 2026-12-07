@@ -8,6 +8,7 @@ on:
 permissions:
   contents: read
   pull-requests: write   # the PR comment that explains a red gate
+  actions: read          # finds the base branch's own scan, to tell findings already there apart
 
 jobs:
   saw-guard:

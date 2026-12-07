@@ -23,6 +23,7 @@ from dataclasses import replace
 
 from guard import remediation
 from guard.artifact import read_report
+from guard.base_scan import BaseScan
 from guard.config import Config
 from guard.console import render_log
 from guard.origin import Change, GitAncestry, place
@@ -51,7 +52,9 @@ def _write(path: str, text: str, mode: str) -> None:
 
 def run_summary(cfg: Config) -> int:
     ancestry, change = GitAncestry(cfg.workspace or ".", cfg.environment), Change(base=cfg.base_sha)
-    body, surface = render(_load(cfg), cfg, lambda f: place(f, change, ancestry))
+    base_scan = BaseScan.from_artifact(cfg.base_scan) if cfg.base_sha else None
+    body, surface = render(_load(cfg), cfg, lambda f: place(f, change, ancestry, base_scan),
+                           base_scan_found=not cfg.base_sha or base_scan is not None)
     # Always write the shareable body (overwrite) — the PR-comment step reuses it, including a clean
     # body so a previously-red sticky comment updates to green.
     _write(cfg.summary_out, for_comment(body, cfg), "w")

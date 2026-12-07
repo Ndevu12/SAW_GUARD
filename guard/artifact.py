@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""The scan report kept by a fork's gate run, read from its artifact zip.
+"""A scan report kept as an artifact zip by a gate run: a fork's, or the base branch's.
 
-The fork controls that run, so the zip is untrusted: nothing is extracted to disk, only the one
-member ``latest.json`` is read, within a size limit, and fields only saw may write are dropped.
+A fork controls its own run, so every such zip is read as untrusted: nothing is extracted to disk,
+only the one member ``latest.json`` is read, within a size limit, and fields only saw may write
+are dropped.
 """
 from __future__ import annotations
 

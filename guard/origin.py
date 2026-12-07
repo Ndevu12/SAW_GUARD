@@ -2,8 +2,9 @@
 """Where a finding came from, relative to the change being checked.
 
 A finding from history names its commit. Git on the checkout says whether that commit is already
-in the base branch, only on other branches, or brought by this change. Anything that cannot be
-placed for certain counts as brought by this change.
+in the base branch, only on other branches, or brought by this change. A finding in a file is in
+the base when the base commit's own scan held it. Anything that cannot be placed for certain
+counts as brought by this change.
 """
 from __future__ import annotations
 
@@ -17,6 +18,7 @@ from typing import Protocol
 THIS_CHANGE = "this-change"
 BASE = "base"
 OTHER_BRANCHES = "other-branches"
+BASE_FILES = "base-files"
 
 _COMMIT = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 _BRANCHES_NAMED = 5
@@ -26,6 +28,11 @@ _BRANCHES_NAMED = 5
 _SETTINGS = ("core.fsmonitor=false", f"core.hooksPath={os.devnull}", "protocol.allow=never")
 _STORED_HISTORY = {"GIT_NO_REPLACE_OBJECTS": "1", "GIT_GRAFT_FILE": os.devnull,
                    "GIT_NO_LAZY_FETCH": "1", "GIT_TERMINAL_PROMPT": "0"}
+
+
+class BaseFindings(Protocol):
+    def holds(self, finding: dict) -> bool:
+        """Whether the base commit's own scan held `finding`."""
 
 
 class Ancestry(Protocol):
@@ -50,9 +57,13 @@ class Placed:
     branches: tuple[str, ...] = ()
 
 
-def place(finding: dict, change: Change, ancestry: Ancestry) -> Placed:
-    """Say where `finding` came from. Takes the finding, the change and git's answers."""
+def place(finding: dict, change: Change, ancestry: Ancestry,
+          base_findings: BaseFindings | None = None) -> Placed:
+    """Say where `finding` came from. Takes the finding, the change, git's answers and, when
+    found, the base commit's own scan."""
     commit = finding.get("commit_sha")
+    if commit is None:
+        return Placed(BASE_FILES) if base_findings and base_findings.holds(finding) else Placed(THIS_CHANGE)
     if not isinstance(commit, str) or not _COMMIT.fullmatch(commit):
         return Placed(THIS_CHANGE)
     if _COMMIT.fullmatch(change.base) and ancestry.contains(change.base, commit) is True:
