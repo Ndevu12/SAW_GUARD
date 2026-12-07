@@ -24,7 +24,7 @@ from dataclasses import replace
 from guard import remediation
 from guard.artifact import read_report
 from guard.config import Config
-from guard.history import GitHistory
+from guard.history import GitHistory, reported_by_saw
 from guard.console import render_log
 from guard.report import load
 from guard.summary import for_comment, for_step_summary, render
@@ -50,11 +50,14 @@ def _write(path: str, text: str, mode: str) -> None:
 
 
 def _dating(history: GitHistory):
-    """`history.went_in`, but a finding git cannot date gets no date instead of costing the summary;
-    the first such failure is warned about."""
+    """When each finding went in: saw's own `went_in` when saw reports one, even `null`, which is
+    saw saying it cannot tell; otherwise `history.went_in`, where a finding git cannot date gets no
+    date instead of costing the summary, and the first such failure is warned about."""
     warned = []
 
     def went_in(finding: dict):
+        if "went_in" in finding:
+            return reported_by_saw(finding["went_in"])
         try:
             return history.went_in(finding)
         except Exception as error:  # noqa: BLE001 — a date is never worth the summary
