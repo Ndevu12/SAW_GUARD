@@ -348,8 +348,6 @@ runs:
         SAW_GUARD_FINDINGS: ${{ steps.scan.outputs.findings }}
         SAW_GUARD_SCAN_RC: ${{ steps.scan.outputs.scan-rc }}
         SAW_GUARD_CONFIG_INPUT: ${{ inputs.config-file }}
-        SAW_GUARD_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        SAW_GUARD_BASE_REF: ${{ github.event.pull_request.base.ref }}
       run: |
         set +e
         reports_dir="$SAW_GUARD_REPORTS_DIR"   # exported once by the scan step (single source of truth)

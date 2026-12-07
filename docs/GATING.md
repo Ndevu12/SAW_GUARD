@@ -12,12 +12,13 @@ the gate red:
 - **`never`** — report-only: the verdict never fails the job, but the outputs and step summary
   still carry it. Useful for a scheduled sweep that feeds a notification step.
 
-## History a pull request did not bring
+## Findings a pull request did not bring
 
-On a pull request, each finding from history is placed by its commit: already in the base branch,
-only on other branches, or brought by the pull request. The summary and PR comment group them that
-way and say what to do. All of them fail the pull request: a red gate is the only safe answer while
-the history still holds a payload.
+The gate does not try to tell which findings a pull request brought. Every finding is in the
+repository and fails every pull request until it is removed, so the summary and PR comment list
+them all and say the repository needs remediation. A finding in a commit stays in the history until
+the history is cleaned, as [When the history carries it](REMEDIATION.md#when-the-history-carries-it)
+describes.
 
 ## Failing closed
 
