@@ -14,6 +14,7 @@ All notable changes to this project are documented here. The format is based on
 
 ### Changed
 
+- When the PR comment cannot be posted, the warning says why: a missing `pull-requests: write`, GitHub's rate limit, or content GitHub refused.
 - The PR comment is posted on every pull request; the `pr-comment` input is removed. It needs `pull-requests: write`, and the run warns when it cannot comment. Only a comment the token's own account wrote is updated.
 
 ### Fixed
