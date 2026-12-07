@@ -5,7 +5,7 @@
 # Only a comment this token's own account wrote is reused, so a comment carrying the marker cannot
 # stand in for it. The body is passed as a file through `jq --rawfile`. Never fails the job: when it
 # cannot comment it warns.
-set +e
+set +e -o pipefail
 marker="<!-- saw-guard-summary -->"
 earlier_marker="<!-- strix-worm-scan-summary -->"
 repo="$GITHUB_REPOSITORY"
