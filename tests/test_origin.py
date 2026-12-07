@@ -118,23 +118,42 @@ class GitPlacesRealCommits(unittest.TestCase):
         self.assertEqual(place(_finding(self.on_pr), Change(base=self.base), GitAncestry(clone, os.environ)),
                          Placed(THIS_CHANGE))
 
-    def test_a_file_is_unchanged_only_when_it_is_the_same_and_its_path_is_literal(self):
+    def test_only_a_regular_file_holding_the_base_s_bytes_is_the_base_s(self):
         _git(self.repo, "switch", "-q", "main")
-        for name, text in (("same.js", "x"), ("edit.js", "x"), ("[e]dit.js", "x")):
+        for name in ("same.js", "edit.js", "[e]dit.js", "dir/real.js", "target.js"):
+            os.makedirs(os.path.dirname(os.path.join(self.repo, name)), exist_ok=True)
             with open(os.path.join(self.repo, name), "w", encoding="utf-8") as fh:
-                fh.write(text)
+                fh.write("payload")
         _git(self.repo, "add", "-A")
         _git(self.repo, "commit", "-q", "-m", "files")
         base = _git(self.repo, "rev-parse", "HEAD")
         with open(os.path.join(self.repo, "edit.js"), "w", encoding="utf-8") as fh:
-            fh.write("y")
-        _git(self.repo, "commit", "-q", "-am", "edit")
+            fh.write("other payload")
+        with open(os.path.join(self.repo, "untracked.js"), "w", encoding="utf-8") as fh:
+            fh.write("payload")
+        os.symlink("target.js", os.path.join(self.repo, "link.js"))
+        os.symlink("dir", os.path.join(self.repo, "linkdir"))
         ancestry = GitAncestry(self.repo, os.environ)
-        self.assertIs(ancestry.unchanged(base, "same.js"), True)
-        self.assertIs(ancestry.unchanged(base, "edit.js"), False)
-        self.assertIs(ancestry.unchanged(base, "[e]dit.js"), True)
-        self.assertIsNone(ancestry.unchanged("4" * 40, "same.js"))
+        cases = {"same.js": True, "[e]dit.js": True, "dir/real.js": True, "edit.js": False,
+                 "untracked.js": False, "link.js": False, "linkdir/real.js": False, "missing.js": False,
+                 "../same.js": False, "/same.js": False, "./same.js": False, "dir//real.js": False}
+        for path, same in cases.items():
+            with self.subTest(path=path):
+                self.assertIs(ancestry.same_as_base(base, path), same)
+        self.assertIsNot(ancestry.same_as_base("4" * 40, "same.js"), True)
 
+    def test_a_file_inside_a_submodule_is_never_the_base_s(self):
+        sub = os.path.join(self.repo, "sub")
+        os.mkdir(sub)
+        _git(sub, "init", "-q")
+        with open(os.path.join(sub, "x.js"), "w", encoding="utf-8") as fh:
+            fh.write("payload")
+        _git(sub, "add", "-A")
+        _git(sub, "commit", "-q", "-m", "sub")
+        _git(self.repo, "add", "sub")
+        _git(self.repo, "commit", "-q", "-m", "gitlink")
+        base = _git(self.repo, "rev-parse", "HEAD")
+        self.assertIs(GitAncestry(self.repo, os.environ).same_as_base(base, "sub/x.js"), False)
 
 class GitIsAskedEachQuestionOnce(unittest.TestCase):
     def test_repeated_questions_reuse_the_answer(self):

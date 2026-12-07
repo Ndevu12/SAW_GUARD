@@ -3,13 +3,15 @@
 
 A finding from history names its commit. Git on the checkout says whether that commit is already
 in the base branch, only on other branches, or brought by this change. A finding in a file is in
-the base when the file is the same in the base commit and the base commit's own scan held it.
+the base when the bytes scanned are the base commit's bytes at that path and the base commit's own
+scan held it.
 Anything that cannot be placed for certain counts as brought by this change.
 """
 from __future__ import annotations
 
 import os
 import re
+import stat
 import subprocess
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -42,9 +44,9 @@ class Ancestry(Protocol):
     def branches_with(self, commit: str) -> list[str]:
         """The branches whose history holds `commit`."""
 
-    def unchanged(self, base: str, path: str) -> bool | None:
-        """Whether the file at `path` is the same in `base` as in the change; None when git
-        cannot say."""
+    def same_as_base(self, base: str, path: str) -> bool | None:
+        """Whether the file scanned at `path` is a regular file holding exactly the bytes `base`
+        holds at `path`; None when git cannot say."""
 
 
 @dataclass(frozen=True)
@@ -69,7 +71,7 @@ def place(finding: dict, change: Change, ancestry: Ancestry,
     if commit is None:
         path = finding.get("path")
         in_base = (base_findings is not None and isinstance(path, str) and _COMMIT.fullmatch(change.base)
-                   and ancestry.unchanged(change.base, path) is True and base_findings.holds(finding))
+                   and ancestry.same_as_base(change.base, path) is True and base_findings.holds(finding))
         return Placed(BASE_FILES) if in_base else Placed(THIS_CHANGE)
     if not isinstance(commit, str) or not _COMMIT.fullmatch(commit):
         return Placed(THIS_CHANGE)
@@ -90,7 +92,7 @@ class GitAncestry:
         self._contains: dict[tuple[str, str], bool | None] = {}
         self._branches: dict[str, list[str]] = {}
         self._shallow: bool | None = None
-        self._unchanged: dict[tuple[str, str], bool | None] = {}
+        self._same: dict[tuple[str, str], bool | None] = {}
 
     def contains(self, tip: str, commit: str) -> bool | None:
         if (tip, commit) not in self._contains:
@@ -106,12 +108,29 @@ class GitAncestry:
             self._shallow = not ran or ran.returncode != 0 or ran.stdout.strip() != "false"
         return self._shallow
 
-    def unchanged(self, base: str, path: str) -> bool | None:
-        if (base, path) not in self._unchanged:
-            ran = self._git("diff", "--quiet", "--no-ext-diff", "--no-textconv", base, "HEAD", "--",
-                            f":(literal){path}")
-            self._unchanged[base, path] = {0: True, 1: False}.get(ran.returncode) if ran else None
-        return self._unchanged[base, path]
+    def same_as_base(self, base: str, path: str) -> bool | None:
+        if (base, path) not in self._same:
+            self._same[base, path] = self._same_bytes(base, path)
+        return self._same[base, path]
+
+    def _same_bytes(self, base: str, path: str) -> bool | None:
+        # The file read must be a regular file reached by no link, so its bytes are what was
+        # scanned; a file in no tree of the base, or inside a submodule, has no blob to match.
+        parts = path.split("/")
+        if os.path.isabs(path) or any(part in ("", ".", "..") for part in parts):
+            return False
+        root = os.path.realpath(self._repo)
+        scanned = os.path.join(root, *parts)
+        try:
+            if os.path.realpath(scanned) != scanned or not stat.S_ISREG(os.lstat(scanned).st_mode):
+                return False
+        except OSError:
+            return False
+        here = self._git("hash-object", "--no-filters", "--", scanned)
+        there = self._git("rev-parse", "--verify", "--quiet", f"{base}:{path}")
+        if not here or here.returncode != 0 or not there:
+            return None
+        return there.returncode == 0 and there.stdout.strip() == here.stdout.strip()
 
     def branches_with(self, commit: str) -> list[str]:
         if commit not in self._branches:

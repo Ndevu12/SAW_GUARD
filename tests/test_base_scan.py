@@ -29,7 +29,7 @@ def _scan(*findings, any_error=False):
 
 
 class _Git:
-    """Every file is unchanged from the base except those in `changed`."""
+    """Every file holds the base's bytes except those in `changed`."""
 
     def __init__(self, changed=()):
         self.changed = set(changed)
@@ -40,7 +40,7 @@ class _Git:
     def branches_with(self, commit):
         return []
 
-    def unchanged(self, base, path):
+    def same_as_base(self, base, path):
         return path not in self.changed
 
 
@@ -58,9 +58,9 @@ class TheBaseScanPlacesFindingsInFiles(unittest.TestCase):
     def test_a_file_the_pull_request_changed_is_this_change_even_when_the_base_held_it(self):
         self.assertEqual(_placed([_file()], BaseScan(_scan(_file())), _Git(changed={"a.js"})), [THIS_CHANGE])
 
-    def test_when_git_cannot_say_the_file_is_unchanged_it_is_this_change(self):
+    def test_when_git_cannot_say_the_bytes_are_the_base_s_it_is_this_change(self):
         class Unknown(_Git):
-            def unchanged(self, base, path):
+            def same_as_base(self, base, path):
                 return None
         self.assertEqual(_placed([_file()], BaseScan(_scan(_file())), Unknown()), [THIS_CHANGE])
 
