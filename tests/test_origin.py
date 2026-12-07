@@ -82,7 +82,7 @@ class GitPlacesRealCommits(unittest.TestCase):
         self.on_pr = _git(self.repo, "rev-parse", "HEAD")
 
     def test_commits_are_placed_from_the_checkout(self):
-        ancestry, change = GitAncestry(self.repo), Change(base=self.base)
+        ancestry, change = GitAncestry(self.repo, os.environ), Change(base=self.base)
         self.assertEqual(place(_finding(self.base), change, ancestry), Placed(BASE))
         self.assertEqual(place(_finding(self.elsewhere), change, ancestry),
                          Placed(OTHER_BRANCHES, ("stale",)))
@@ -91,10 +91,49 @@ class GitPlacesRealCommits(unittest.TestCase):
 
     def test_a_branch_name_that_is_not_utf8_is_still_named(self):
         _git(self.repo, "update-ref", "refs/heads/evil\udcff", self.elsewhere)  # the byte 0xff
-        placed = place(_finding(self.elsewhere), Change(base=self.base), GitAncestry(self.repo))
+        placed = place(_finding(self.elsewhere), Change(base=self.base), GitAncestry(self.repo, os.environ))
         self.assertEqual(placed.origin, OTHER_BRANCHES)
         self.assertIn("stale", placed.branches)
 
+    def test_an_inherited_git_dir_does_not_redirect_it(self):
+        other = tempfile.mkdtemp()
+        self.addCleanup(lambda: subprocess.run(["rm", "-rf", other], check=False))
+        _git(other, "init", "-q")
+        inherited = {**os.environ, "GIT_DIR": os.path.join(other, ".git")}
+        placed = place(_finding(self.base), Change(base=self.base), GitAncestry(self.repo, inherited))
+        self.assertEqual(placed, Placed(BASE))
+
+    def test_a_replacement_cannot_move_a_commit_into_the_base(self):
+        _git(self.repo, "replace", "--graft", self.base, self.elsewhere)
+        self.assertEqual(place(_finding(self.elsewhere), Change(base=self.base), GitAncestry(self.repo, os.environ)).origin,
+                         OTHER_BRANCHES)
+
+    def test_in_a_shallow_clone_a_commit_not_seen_is_this_change(self):
+        clone = tempfile.mkdtemp()
+        self.addCleanup(lambda: subprocess.run(["rm", "-rf", clone], check=False))
+        _git(self.repo, "switch", "-q", "-c", "deeper", "feature")
+        _git(self.repo, "commit", "-q", "--allow-empty", "-m", "on top")
+        _git(clone, "clone", "-q", "--depth=1", "--no-single-branch", f"file://{self.repo}", ".")
+        _git(clone, "switch", "-q", "deeper")
+        self.assertEqual(place(_finding(self.on_pr), Change(base=self.base), GitAncestry(clone, os.environ)),
+                         Placed(THIS_CHANGE))
+
+
+class GitIsAskedEachQuestionOnce(unittest.TestCase):
+    def test_repeated_questions_reuse_the_answer(self):
+        asked = []
+
+        class Counting(GitAncestry):
+            def _git(self, *args):
+                asked.append(args[0])
+                return subprocess.CompletedProcess(args, 0, "origin/a\n", "")
+
+        ancestry = Counting(".", {})
+        for _ in range(3):
+            ancestry.contains("HEAD", IN_BASE)
+            ancestry.branches_with(IN_BASE).append("changed by a caller")
+        self.assertEqual(asked, ["merge-base", "for-each-ref"])
+        self.assertEqual(ancestry.branches_with(IN_BASE), ["origin/a"])
 
 class TheSummarySaysWhereEachCameFrom(unittest.TestCase):
     def _render(self):

@@ -19,6 +19,7 @@ All notable changes to this project are documented here. The format is based on
 ### Fixed
 
 - A scan with very many findings no longer loses its step summary: the summary fits GitHub's 1 MiB limit and points to the run's log for the rest.
+- On a repository with many branches, the summary on a pull request with many findings from history is no longer slow to render.
 - Remediation that files an issue or a patch instead of a pull request no longer fails the job with only an exit code; the verdict gate decides, and says why. A history that still carries the payload is reported with the steps to take (#41).
 
 ### Security

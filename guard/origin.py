@@ -7,8 +7,10 @@ placed for certain counts as brought by this change.
 """
 from __future__ import annotations
 
+import os
 import re
 import subprocess
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -18,6 +20,12 @@ OTHER_BRANCHES = "other-branches"
 
 _COMMIT = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 _BRANCHES_NAMED = 5
+
+# The checkout is the change under test, so git reads it without running anything it configures,
+# without reaching the network, and without replacements that would change what history holds.
+_SETTINGS = ("core.fsmonitor=false", f"core.hooksPath={os.devnull}", "protocol.allow=never")
+_STORED_HISTORY = {"GIT_NO_REPLACE_OBJECTS": "1", "GIT_GRAFT_FILE": os.devnull,
+                   "GIT_NO_LAZY_FETCH": "1", "GIT_TERMINAL_PROMPT": "0"}
 
 
 class Ancestry(Protocol):
@@ -55,25 +63,43 @@ def place(finding: dict, change: Change, ancestry: Ancestry) -> Placed:
 
 
 class GitAncestry:
-    """Ancestry read from the repository at `repo` with git."""
+    """Ancestry read with git from the repository at `repo`, in the environment `env` less any
+    `GIT_*` variable. Each answer is asked of git once."""
 
-    def __init__(self, repo: str) -> None:
+    def __init__(self, repo: str, env: Mapping[str, str]) -> None:
         self._repo = repo
+        self._env = {**{k: v for k, v in env.items() if not k.startswith("GIT_")}, **_STORED_HISTORY}
+        self._contains: dict[tuple[str, str], bool | None] = {}
+        self._branches: dict[str, list[str]] = {}
+        self._shallow: bool | None = None
 
     def contains(self, tip: str, commit: str) -> bool | None:
-        ran = self._git("merge-base", "--is-ancestor", commit, tip)
-        return {0: True, 1: False}.get(ran.returncode) if ran else None
+        if (tip, commit) not in self._contains:
+            ran = self._git("merge-base", "--is-ancestor", commit, tip)
+            answer = {0: True, 1: False}.get(ran.returncode) if ran else None
+            # A shallow clone can cut a commit off from its tip, so "no" there means "unknown".
+            self._contains[tip, commit] = None if answer is False and self._is_shallow() else answer
+        return self._contains[tip, commit]
+
+    def _is_shallow(self) -> bool:
+        if self._shallow is None:
+            ran = self._git("rev-parse", "--is-shallow-repository")
+            self._shallow = not ran or ran.returncode != 0 or ran.stdout.strip() != "false"
+        return self._shallow
 
     def branches_with(self, commit: str) -> list[str]:
-        ran = self._git("for-each-ref", "--contains", commit, "--format=%(refname:short)",
-                        "refs/heads", "refs/remotes")
-        if not ran or ran.returncode != 0:
-            return []
-        return [name for name in ran.stdout.splitlines() if name and not name.endswith("/HEAD")]
+        if commit not in self._branches:
+            ran = self._git("for-each-ref", "--contains", commit, "--format=%(refname:short)",
+                            "refs/heads", "refs/remotes")
+            self._branches[commit] = ([] if not ran or ran.returncode != 0 else
+                                      [name for name in ran.stdout.splitlines()
+                                       if name and not name.endswith("/HEAD")])
+        return list(self._branches[commit])
 
     def _git(self, *args: str) -> subprocess.CompletedProcess | None:
+        settings = [part for setting in _SETTINGS for part in ("-c", setting)]
         try:
-            return subprocess.run(["git", "-C", self._repo, *args], capture_output=True, text=True,
-                                  errors="replace", timeout=60)
+            return subprocess.run(["git", *settings, "-C", self._repo, *args], capture_output=True,
+                                  text=True, errors="replace", timeout=60, env=self._env)
         except (OSError, subprocess.SubprocessError):
             return None
