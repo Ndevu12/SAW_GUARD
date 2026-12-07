@@ -12,6 +12,15 @@ the gate red:
 - **`never`** — report-only: the verdict never fails the job, but the outputs and step summary
   still carry it. Useful for a scheduled sweep that feeds a notification step.
 
+## History a pull request did not bring
+
+On a pull request, each finding from history is placed by its commit: already in the base branch,
+only on other branches, or brought by the pull request. The summary and PR comment group them that
+way and say what to do. All of them fail the pull request: a red gate is the only safe answer while
+the history still holds a payload.
+
+## Failing closed
+
 Whatever the tier, SAW Guard **fails closed**: if the scan errored (e.g. an unreadable or malformed
 config), scanned no target (missing `actions/checkout` or a wrong path), or hit a usage error, the
 job goes **red** — even under `fail-on: never` — rather than reporting a green no-op. A security

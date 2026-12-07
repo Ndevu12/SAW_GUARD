@@ -55,8 +55,7 @@ inputs:
     default: 'off'
   github-token:
     description: >-
-      Token used by `remediate: pr` (push the fix branch / open the PR) and by the opt-in
-      `pr-comment` step. Defaults to the workflow token; pass a PAT or GitHub App token instead if
+      Token used by `remediate: pr` (push the fix branch / open the PR) and by the PR comment. Defaults to the workflow token; pass a PAT or GitHub App token instead if
       the fix PR itself must trigger your CI (events created with the default GITHUB_TOKEN don't
       start workflows).
     required: false
@@ -77,14 +76,6 @@ inputs:
       the full-evidence report or the raw infected file. Needs no extra permission (works on fork
       PRs). Note: a fix patch is a diff that removes the payload, so its removed lines contain the
       payload — apply it in a controlled clone. Default 'false'.
-    required: false
-    default: 'false'
-  pr-comment:
-    description: >-
-      'true' posts (and, on re-runs, updates in place) ONE sticky pull-request comment with the
-      per-finding remediation guidance on `pull_request` events. Additive — never changes the gate.
-      Requires `pull-requests: write` on the job. Degrades to a notice on a fork PR or when the
-      permission is absent. Default 'false'.
     required: false
     default: 'false'
 
@@ -352,6 +343,8 @@ runs:
         SAW_GUARD_FINDINGS: ${{ steps.scan.outputs.findings }}
         SAW_GUARD_SCAN_RC: ${{ steps.scan.outputs.scan-rc }}
         SAW_GUARD_CONFIG_INPUT: ${{ inputs.config-file }}
+        SAW_GUARD_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        SAW_GUARD_BASE_REF: ${{ github.event.pull_request.base.ref }}
       run: |
         set +e
         reports_dir="$SAW_GUARD_REPORTS_DIR"   # exported once by the scan step (single source of truth)
@@ -432,12 +425,11 @@ runs:
         retention-days: 7
 
     - name: SAW Guard — sticky PR comment with remediation guidance (best-effort, additive)
-      if: (success() || steps.remediate.outcome == 'failure') && inputs.pr-comment == 'true' && github.event_name == 'pull_request'
+      if: ${{ !cancelled() && github.event_name == 'pull_request' }}
       shell: bash
-      # Post ONE sticky comment (found & updated in place via a hidden marker), reusing the exact
-      # markdown the summary rendered (DRY). Body is passed as a file through `jq --rawfile`, so no
-      # untrusted content is ever interpolated into the shell. A missing `pull-requests: write`
-      # (fork PR / not granted) degrades to a notice.
+      # Post ONE sticky comment on every pull request, updated in place. Only a comment this token's
+      # own account wrote is reused, so a comment carrying the marker cannot stand in for it. Body
+      # is passed as a file through `jq --rawfile`. Without permission to comment it warns.
       env:
         GH_TOKEN: ${{ inputs.github-token }}
         VERDICT: ${{ steps.scan.outputs.verdict }}
@@ -449,25 +441,28 @@ runs:
         earlier_marker="<!-- strix-worm-scan-summary -->"
         repo="$GITHUB_REPOSITORY"
         if ! command -v gh >/dev/null 2>&1 || ! command -v jq >/dev/null 2>&1; then
-          echo "::notice::SAW Guard: 'gh'/'jq' unavailable — PR comment skipped."
+          echo "::warning title=SAW Guard PR comment::'gh' or 'jq' is not installed on this runner, so the pull request was not commented on."
           exit 0
         fi
         if [ ! -s "$body" ]; then
-          echo "::notice::SAW Guard: no rendered summary — PR comment skipped."
+          echo "::warning title=SAW Guard PR comment::the summary could not be rendered, so the pull request comment was not updated — see the summary step's log."
           exit 0
         fi
+        me="$(gh api user --jq .login 2>/dev/null)"
+        [[ "$me" =~ ^[A-Za-z0-9-]+$ ]] || me="github-actions[bot]"
         existing="$(gh api "repos/$repo/issues/$PR_NUMBER/comments" --paginate \
-                    --jq ".[] | select((.body|contains(\"$marker\")) or (.body|contains(\"$earlier_marker\"))) | .id" 2>/dev/null | head -n1)"
+                    --jq ".[] | select(.user.login == \"$me\") | select((.body|contains(\"$marker\")) or (.body|contains(\"$earlier_marker\"))) | .id" 2>/dev/null | head -n1)"
+        cannot="::warning title=SAW Guard PR comment::could not comment on this pull request — give the job \`pull-requests: write\` (a pull request from a fork always gets a read-only token)."
         if [ -n "$existing" ] && [ "$existing" != "null" ]; then
           jq -n --rawfile b "$body" '{body:$b}' \
             | gh api --method PATCH "repos/$repo/issues/comments/$existing" --input - >/dev/null 2>&1 \
             && echo "SAW Guard: updated the sticky PR comment." \
-            || echo "::notice::SAW Guard: could not update the PR comment (needs 'pull-requests: write'; unavailable on fork PRs)."
+            || echo "$cannot"
         elif [ "$VERDICT" != "clean" ]; then
           jq -n --rawfile b "$body" '{body:$b}' \
             | gh api --method POST "repos/$repo/issues/$PR_NUMBER/comments" --input - >/dev/null 2>&1 \
             && echo "SAW Guard: posted a sticky PR comment with remediation guidance." \
-            || echo "::notice::SAW Guard: could not post the PR comment (needs 'pull-requests: write'; unavailable on fork PRs)."
+            || echo "$cannot"
         else
           echo "SAW Guard: clean with no prior comment — nothing to post."
         fi
