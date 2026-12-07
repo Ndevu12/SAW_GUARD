@@ -140,6 +140,8 @@ runs:
 
     - name: Assert the saw CLI is available
       shell: bash
+      env:
+        PYTHONSAFEPATH: '1'   # no Python saw starts imports from the folder it runs in
       run: |
         if [ -z "${SAW_GUARD_SAW:-}" ] || [ "$(command -v saw)" != "$SAW_GUARD_SAW" ]; then
           echo "::error::'saw' resolves to '$(command -v saw)', not the hash-locked $SAW_GUARD_SAW." >&2
@@ -155,6 +157,8 @@ runs:
     - name: Run worm scan
       id: scan
       shell: bash
+      env:
+        PYTHONSAFEPATH: '1'
       # This step RUNS the scan and fails closed on anything that means "the scan did not
       # really happen": unparseable report, usage/internal error, zero targets, an errored
       # target. It does NOT gate on the verdict — that happens in the final "Enforce verdict
@@ -283,6 +287,7 @@ runs:
       shell: bash
       env:
         GITHUB_TOKEN: ${{ inputs.github-token }}
+        PYTHONSAFEPATH: '1'
       # Runs only after an infected verdict, and BEFORE the gate goes red, so the cleanup PR
       # exists by the time a human looks at the failed check. saw rebuilds the fix in an
       # isolated worktree off the remote's DEFAULT branch — it never commits to the default

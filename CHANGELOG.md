@@ -25,6 +25,7 @@ All notable changes to this project are documented here. The format is based on
 ### Security
 
 - Python in every step runs isolated from the scanned repository, which could otherwise run its own code inside SAW Guard and change its verdict (GHSA-2mcr-9ff5-2qp3).
+- Python that saw starts in its steps never imports from the folder it runs in.
 - saw is installed from a hash lock in this action, into its own virtual environment, so pinning SAW Guard by commit pins every file it installs. A `version` with no lock fails instead of installing unpinned, and an empty `version` installs the newest locked version (#43).
 - Removed `.vscode/settings.json`, an editor settings file left behind by the cleanup of an injected merge; it no longer carried any setting that runs code.
 
