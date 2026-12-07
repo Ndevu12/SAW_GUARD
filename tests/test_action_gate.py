@@ -33,14 +33,23 @@ class TheVerdictGateDecidesAlone(unittest.TestCase):
                 ran, output = _remediate(outcome, saw_status)
                 self.assertEqual((ran.returncode, output), (step_status, f"remediation={outcome}\n"))
 
-    def test_a_report_guard_cannot_read_is_unknown_and_keeps_the_status(self):
+    def test_an_unreadable_report_is_unknown_and_keeps_the_status(self):
         ran, output = _remediate("unreadable", 2)
         self.assertEqual((ran.returncode, output), (2, "remediation=unknown\n"))
 
+    def test_a_crashed_reader_is_unknown_warns_and_keeps_the_status(self):
+        with tempfile.TemporaryDirectory() as broken:
+            os.mkdir(os.path.join(broken, "guard"))
+            pathlib.Path(broken, "guard", "__init__.py").write_text("raise RuntimeError\n", encoding="utf-8")
+            ran, output = _remediate("issue", 2, action_path=broken)
+        self.assertEqual((ran.returncode, output), (2, "remediation=unknown\n"))
+        self.assertIn("::warning title=SAW Guard remediation::could not read", ran.stdout)
 
-def _remediate(outcome: str, saw_status: int) -> tuple[subprocess.CompletedProcess, str]:
+
+def _remediate(outcome: str, saw_status: int, action_path: str = str(_ROOT)
+               ) -> tuple[subprocess.CompletedProcess, str]:
     """Run the remediate step as GitHub runs a bash step, with a `saw` that reports `outcome` and
-    exits `saw_status`. Returns the run and the step's outputs."""
+    exits `saw_status`, and SAW Guard's code from `action_path`. Returns the run and its outputs."""
     script = re.search(r"\n      run: \|\n(.*)", _step("Remediate"), re.S).group(1)
     script = textwrap.dedent(script).replace("${{ steps.scan.outputs.config }}", "")
     record = '"x"' if outcome == "unreadable" else f'{{"results": [{{"remediation": "{outcome}"}}]}}'
@@ -54,7 +63,7 @@ def _remediate(outcome: str, saw_status: int) -> tuple[subprocess.CompletedProce
         environment = {**os.environ, "PATH": bin_dir + os.pathsep + os.environ["PATH"],
                        "GITHUB_WORKSPACE": folder, "RUNNER_TEMP": folder, "GITHUB_OUTPUT": output,
                        "GITHUB_STEP_SUMMARY": os.path.join(folder, "summary"),
-                       "GITHUB_ACTION_PATH": str(_ROOT)}
+                       "GITHUB_ACTION_PATH": action_path}
         ran = subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script],
                              env=environment, capture_output=True, text=True, timeout=60)
         return ran, pathlib.Path(output).read_text(encoding="utf-8") if os.path.exists(output) else ""
