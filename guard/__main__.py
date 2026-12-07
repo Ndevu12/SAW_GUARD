@@ -23,7 +23,7 @@ from guard.config import Config
 from guard.console import render_log
 from guard.origin import Change, GitAncestry, place
 from guard.report import load
-from guard.summary import render
+from guard.summary import for_comment, render
 
 
 def _load(cfg: Config) -> dict | None:
@@ -50,7 +50,7 @@ def run_summary(cfg: Config) -> int:
     body, surface = render(_load(cfg), cfg, lambda f: place(f, change, ancestry))
     # Always write the shareable body (overwrite) — the PR-comment step reuses it, including a clean
     # body so a previously-red sticky comment updates to green.
-    _write(cfg.summary_out, body, "w")
+    _write(cfg.summary_out, for_comment(body, cfg), "w")
     # Append to the run page only when there's something to act on (avoid duplicating the scanner's
     # clean inventory that the scan step already wrote).
     if surface:

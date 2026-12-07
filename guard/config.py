@@ -34,6 +34,9 @@ _ENV = {
     "workspace": "GITHUB_WORKSPACE",              # the scanned checkout (GitHub-provided)
     "base_sha": "SAW_GUARD_BASE_SHA",             # a pull request's base commit, from the event
     "base_ref": "SAW_GUARD_BASE_REF",             # a pull request's base branch, from the event
+    "server_url": "GITHUB_SERVER_URL",            # GitHub-provided; with the two below, links the run
+    "repository": "GITHUB_REPOSITORY",
+    "run_id": "GITHUB_RUN_ID",
 }
 
 
@@ -56,6 +59,9 @@ class Config:
     workspace: str = ""
     base_sha: str = ""
     base_ref: str = ""
+    server_url: str = ""
+    repository: str = ""
+    run_id: str = ""
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> "Config":

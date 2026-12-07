@@ -108,6 +108,24 @@ def _history_sections(placed: list[tuple[dict, Placed]], cfg: Config) -> list[st
     return out
 
 
+COMMENT_LIMIT = 60000  # GitHub refuses a comment over 65536 characters
+
+
+def for_comment(body: str, cfg: Config, limit: int = COMMENT_LIMIT) -> str:
+    """Fit ``body`` into a pull request comment: cut at a line, close an open code fence, and
+    point to the run's summary for the rest. Takes the body and the configuration."""
+    if len(body) <= limit:
+        return body
+    run = (f"{cfg.server_url}/{cfg.repository}/actions/runs/{cfg.run_id}"
+           if cfg.server_url and cfg.repository and cfg.run_id.isdigit() else "")
+    tail = ("\n\n_The rest is in this run's summary"
+            + (f": [{sanitize(run, 300)}]({sanitize(run, 300)})" if run else "") + "._\n")
+    kept = body[:limit - len(tail) - 8].rsplit("\n", 1)[0]
+    if kept.count("```") % 2:
+        kept += "\n```"
+    return kept + tail
+
+
 def render(payload: dict | None, cfg: Config,
            where: Callable[[dict], Placed] = lambda _f: Placed(THIS_CHANGE)) -> tuple[str, bool]:
     """Return (markdown_body, should_surface). ``should_surface`` is False only for a genuinely
