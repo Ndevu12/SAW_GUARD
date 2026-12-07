@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import subprocess
 import tempfile
 import unittest
 import zipfile
@@ -58,6 +59,20 @@ class ForgedLabelsStayInert(unittest.TestCase):
         body, _ = render({"any_infected": True, "results": [{"infected": True, "findings": [finding]}]},
                          Config(verdict="infected", scan_rc="1"))
         self.assertIn("**[`[a](//evil)` · `<a href=//e>`]**", body)
+
+    def test_a_missing_label_cannot_open_the_path_to_markdown(self):
+        finding = {"signature_id": "w", "confidence": "confirmed",
+                   "path": "x <img src=https://e.vil/p.png> [click](https://e.vil) @octocat"}
+        for severity in ("", None):
+            with self.subTest(severity=severity):
+                body, _ = render({"any_infected": True, "results": [{"infected": True, "findings": [
+                    {**finding, "severity": severity} if severity is not None else finding]}]},
+                                 Config(verdict="infected", scan_rc="1"))
+                html = subprocess.run(["cmark", "--unsafe"], input=body, capture_output=True, text=True).stdout \
+                    if shutil.which("cmark") else ""
+                self.assertNotRegex(body, r"(?<!`)``(?!`)")
+                self.assertNotIn("<img", html)
+                self.assertNotIn("<a href", html)
 
     def test_every_label_saw_writes_reads_as_a_word(self):
         for confidence in ("confirmed", "heuristic", "residue", "informational"):
