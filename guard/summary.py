@@ -28,8 +28,8 @@ _HISTORY_STEPS = ("https://github.com/Ndevu12/SAW_GUARD/blob/main/docs/REMEDIATI
 MARKER = "<!-- saw-guard-summary -->"  # lets the PR-comment step find & update in place
 
 
-_SEVERITIES = frozenset({"critical", "high", "medium", "low", "info"})
-_CONFIDENCES = frozenset({"confirmed", "heuristic"})
+_SEVERITIES = frozenset({"critical", "high", "medium", "low"})
+_CONFIDENCES = frozenset({"confirmed", "heuristic", "residue", "informational"})
 
 
 def _label(value: object, known: frozenset[str]) -> str:

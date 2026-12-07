@@ -39,8 +39,9 @@ def sanitize(s: str, limit: int = 300) -> str:
 
 def code(s: str, limit: int = 300) -> str:
     """The ONLY safe way to show an attacker-controlled value in a body — inside a code span
-    that neutralizes all Markdown/HTML, kept from closing early by :func:`sanitize`."""
-    return f"`{sanitize(s, limit)}`"
+    that neutralizes all Markdown/HTML, kept from closing early by :func:`sanitize`. An empty value
+    shows as ``(none)``: two backticks would open a span that swallows the next one's opening."""
+    return f"`{sanitize(s, limit) or '(none)'}`"
 
 
 def yaml_dq(s: str, limit: int = 300) -> str:
