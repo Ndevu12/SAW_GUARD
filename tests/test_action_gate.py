@@ -12,6 +12,7 @@ import subprocess
 import tempfile
 import textwrap
 import unittest
+import zipfile
 
 _ROOT = pathlib.Path(__file__).resolve().parents[1]
 _ACTION = (_ROOT / "action.yml").read_text(encoding="utf-8")
@@ -72,11 +73,13 @@ def _remediate(outcome: str, saw_status: int, action_path: str = str(_ROOT)
 
 
 
-def _fake_gh(folder: str, *, comments=(), pulls=(), writes: int = 0) -> str:
+def _fake_gh(folder: str, *, comments=(), pulls=(), artifacts=(), writes: int = 0) -> str:
     """Put a `gh` on PATH that answers reads from JSON files with the real `jq`, refuses `/user`
     as the workflow token does, and ends writes with `writes`. Returns the file it logs calls to."""
     pathlib.Path(folder, "comments.json").write_text(json.dumps(list(comments)), encoding="utf-8")
     pathlib.Path(folder, "pulls.json").write_text(json.dumps(list(pulls)), encoding="utf-8")
+    pathlib.Path(folder, "artifacts.json").write_text(json.dumps({"artifacts": list(artifacts)}),
+                                                      encoding="utf-8")
     log = os.path.join(folder, "gh.log")
     gh = pathlib.Path(folder, "gh")
     gh.write_text(f"""#!/bin/sh
@@ -85,9 +88,14 @@ echo "$*" >> {log}
 filter=""; prev=""
 for a in "$@"; do [ "$prev" = "--jq" ] && filter="$a"; prev="$a"; done
 if [ -n "$filter" ]; then
-  case "$*" in *"/pulls "*) jq -r "$filter" {folder}/pulls.json ;; *) jq -r "$filter" {folder}/comments.json ;; esac
+  case "$*" in
+    *"/pulls "*) jq -r "$filter" {folder}/pulls.json ;;
+    *"/artifacts "*) jq -r "$filter" {folder}/artifacts.json ;;
+    *) jq -r "$filter" {folder}/comments.json ;;
+  esac
   exit 0
 fi
+case "$*" in *"/artifacts/"*"/zip") cat {folder}/artifact.zip; exit $? ;; esac
 cat >/dev/null; exit {writes}
 """, encoding="utf-8")
     gh.chmod(0o755)
@@ -147,16 +155,17 @@ class AForkPullRequestIsCommentedOnFromASecondWorkflow(unittest.TestCase):
     def _companion(self, pulls: list, *, report=None, event="workflow_run", head=_HEAD, head_repo="fork/r"):
         folder = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, folder, True)
-        log = _fake_gh(folder, pulls=pulls)
-        reports = pathlib.Path(folder, "fork-report")
-        reports.mkdir()
+        artifacts = []
         if report is not None:
-            (reports / "latest.json").write_text(json.dumps(report), encoding="utf-8")
+            with zipfile.ZipFile(os.path.join(folder, "artifact.zip"), "w") as archive:
+                archive.writestr("latest.json", json.dumps(report))
+            artifacts = [{"id": 77, "name": "saw-guard-comment", "expired": False, "size_in_bytes": 500}]
+        log = _fake_gh(folder, pulls=pulls, artifacts=artifacts)
         step = re.search(r"\n    - name: Comment on the pull request.*", _COMPANION, re.S).group(0)
         ran = _run(step, {"github.event_name": event, "github.event.workflow_run.event": "pull_request"},
                    {"PATH": folder + os.pathsep + os.environ["PATH"], "GITHUB_REPOSITORY": "o/r",
                     "HEAD_SHA": head, "HEAD_REPO": head_repo, "HEAD_BRANCH": "topic",
-                    "SAW_GUARD_REDACTED": str(reports / "latest.json"),
+                    "RUN_ID": "123", "SAW_GUARD_COMMENT_ARTIFACT": os.path.join(folder, "got.zip"),
                     "SAW_GUARD_SUMMARY_OUT": os.path.join(folder, "comment.md"),
                     "GITHUB_ACTION_PATH": str(_ROOT / "comment")})
         body = pathlib.Path(folder, "comment.md")
@@ -172,6 +181,7 @@ class AForkPullRequestIsCommentedOnFromASecondWorkflow(unittest.TestCase):
         ran, calls, body = self._companion([self._pull(3, sha="cd" * 20), self._pull(9)], report=self._INFECTED)
         self.assertEqual(ran.returncode, 0)
         self.assertIn("--method POST repos/o/r/issues/9/comments", calls)
+        self.assertIn("api repos/o/r/actions/artifacts/77/zip", calls)
         self.assertIn("worm indicators found", body)
         self.assertNotIn("x`<b>", body)
 
@@ -201,7 +211,8 @@ class TheCommentGoesWhereItsTokenCanWrite(unittest.TestCase):
         keep = _step("SAW Guard — keep the report for the comment on a pull request from a fork")
         self.assertIn("github.event.pull_request.head.repo.full_name != github.repository", keep)
         self.assertIn("name: saw-guard-comment", keep)
-        self.assertIn("name: saw-guard-comment", _COMPANION)
+        self.assertIn('.name == "saw-guard-comment"', _COMPANION)
+        self.assertNotIn("download-artifact", _COMPANION)
 
 
 class TheCommentIsNotARepositoryChoice(unittest.TestCase):

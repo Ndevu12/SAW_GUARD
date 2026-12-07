@@ -28,9 +28,18 @@ _HISTORY_STEPS = ("https://github.com/Ndevu12/SAW_GUARD/blob/main/docs/REMEDIATI
 MARKER = "<!-- saw-guard-summary -->"  # lets the PR-comment step find & update in place
 
 
+_SEVERITIES = frozenset({"critical", "high", "medium", "low", "info"})
+_CONFIDENCES = frozenset({"confirmed", "heuristic"})
+
+
+def _label(value: object, known: frozenset[str]) -> str:
+    """A known word as it is; anything else inside a code span."""
+    return value if isinstance(value, str) and value in known else code(str(value), 20)
+
+
 def _finding_line(finding: dict) -> str:
-    sev = sanitize(str(finding.get("severity", "")), 20)
-    conf = sanitize(str(finding.get("confidence", "")), 20)
+    sev = _label(finding.get("severity", ""), _SEVERITIES)
+    conf = _label(finding.get("confidence", ""), _CONFIDENCES)
     sig = sanitize(str(finding.get("signature_id", "")), 80)
     path = str(finding.get("path", ""))
     line = finding.get("line")

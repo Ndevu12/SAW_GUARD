@@ -21,17 +21,6 @@ runs:
       with:
         python-version: '3.13'
 
-    # The report comes from the fork's run, so it is data only: it lands in an empty folder of its
-    # own and is read by SAW Guard's renderer, which escapes every value it prints.
-    - name: Fetch the gate run's report
-      uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093   # v4.3.0
-      continue-on-error: true
-      with:
-        name: saw-guard-comment
-        path: ${{ runner.temp }}/saw-guard-fork-report
-        run-id: ${{ github.event.workflow_run.id }}
-        github-token: ${{ inputs.github-token }}
-
     - name: Comment on the pull request
       shell: bash
       env:
@@ -39,7 +28,8 @@ runs:
         HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
         HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
         HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
-        SAW_GUARD_REDACTED: ${{ runner.temp }}/saw-guard-fork-report/latest.json
+        RUN_ID: ${{ github.event.workflow_run.id }}
+        SAW_GUARD_COMMENT_ARTIFACT: ${{ runner.temp }}/saw-guard-comment.zip
         SAW_GUARD_SUMMARY_OUT: ${{ runner.temp }}/saw-guard-fork-comment.md
       run: |
         set +e
@@ -61,7 +51,12 @@ runs:
           echo "SAW Guard: no open pull request has head $HEAD_SHA any more — nothing to comment on."
           exit 0
         fi
-        if [ ! -s "$SAW_GUARD_REDACTED" ]; then
+        # The fork controls its run and so this zip: it is never extracted, only read by
+        # `guard report-comment`, which takes the one report in it.
+        artifact="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts" \
+                    --jq '.artifacts[] | select(.name == "saw-guard-comment" and .expired == false and .size_in_bytes < 20000000) | .id' 2>/dev/null | head -n1)"
+        if ! [[ "$RUN_ID" =~ ^[0-9]+$ && "$artifact" =~ ^[0-9]+$ ]] \
+           || ! gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact/zip" > "$SAW_GUARD_COMMENT_ARTIFACT" 2>/dev/null; then
           echo "::warning title=SAW Guard PR comment::the gate run left no report to comment with — is the SAW Guard workflow named in this workflow's workflow_run?"
           exit 0
         fi
