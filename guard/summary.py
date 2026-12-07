@@ -15,9 +15,15 @@ so the whole thing is unit-testable by constructing a :class:`~guard.config.Conf
 """
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from guard.config import Config
 from guard.markdown import code, plain, sanitize, yaml_dq
+from guard.origin import BASE, OTHER_BRANCHES, THIS_CHANGE, Placed
 from guard.report import iter_findings
+
+_HISTORY_STEPS = ("https://github.com/Ndevu12/SAW_GUARD/blob/main/docs/REMEDIATION.md"
+                  "#when-the-history-carries-it")
 
 MARKER = "<!-- saw-guard-summary -->"  # lets the PR-comment step find & update in place
 
@@ -79,10 +85,36 @@ def _footer(out: list[str], cfg: Config) -> None:
     out += ["", "---", note]
 
 
-def render(payload: dict | None, cfg: Config) -> tuple[str, bool]:
+def _history_sections(placed: list[tuple[dict, Placed]], cfg: Config) -> list[str]:
+    """The findings this change did not bring, each group with what it means and what to do."""
+    out: list[str] = []
+    base = [f for f, p in placed if p.origin == BASE]
+    if base:
+        branch = code(cfg.base_ref or "the base branch")
+        gate = ("They fail this pull request because `fail-on-base` is `true`."
+                if cfg.fail_on_base != "false" else
+                "`fail-on-base` is `false`, so they do not fail this pull request.")
+        out += ["", f"### Already in the history of {branch}", "",
+                f"These are in commits already in {branch}. This pull request did not bring them "
+                f"and cannot remove them; {branch} needs its history cleaned, as "
+                f"[When the history carries it]({_HISTORY_STEPS}) describes. {gate}", ""]
+        out += [_finding_line(f) for f in base]
+    others = [(f, p) for f, p in placed if p.origin == OTHER_BRANCHES]
+    if others:
+        out += ["", "### Only on other branches", "",
+                "These are in commits no branch being checked here holds. Clean or delete the "
+                "branches named.", ""]
+        for f, p in others:
+            on = ", ".join(code(name) for name in p.branches) or "no branch git could name"
+            out.append(f"{_finding_line(f)}\n  - on {on}")
+    return out
+
+
+def render(payload: dict | None, cfg: Config,
+           where: Callable[[dict], Placed] = lambda _f: Placed(THIS_CHANGE)) -> tuple[str, bool]:
     """Return (markdown_body, should_surface). ``should_surface`` is False only for a genuinely
     clean, completed scan — the caller then updates an existing sticky comment but neither
-    creates one nor spams the step summary."""
+    creates one nor spams the step summary. ``where`` says where each finding came from."""
     verdict = (cfg.verdict or "").strip()
     aborted = payload is None or cfg.scan_rc not in ("0", "1") or bool((payload or {}).get("any_error"))
 
@@ -127,9 +159,13 @@ def render(payload: dict | None, cfg: Config) -> tuple[str, bool]:
         f"finding(s) across {sanitize(targets, 10)} target(s). Here is what was found and "
         f"what to do.",
         "",
-        "### Findings",
     ]
-    out += [_finding_line(f) for _r, f in findings]
+    placed = [(f, where(f)) for _r, f in findings]
+    brought = [f for f, p in placed if p.origin == THIS_CHANGE]
+    if brought:
+        out += ["### Findings"]
+        out += [_finding_line(f) for f in brought]
+    out += _history_sections(placed, cfg)
 
     out += ["", "### What to do", "",
             "1. **Review each file above.** A `confirmed` finding is a decisive signature "

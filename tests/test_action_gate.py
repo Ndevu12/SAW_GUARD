@@ -3,13 +3,17 @@
 scan reached a verdict (issue #41)."""
 from __future__ import annotations
 
+import json
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import tempfile
 import textwrap
 import unittest
+
+from guard.__main__ import ONLY_HISTORY
 
 _ROOT = pathlib.Path(__file__).resolve().parents[1]
 _ACTION = (_ROOT / "action.yml").read_text(encoding="utf-8")
@@ -68,6 +72,63 @@ def _remediate(outcome: str, saw_status: int, action_path: str = str(_ROOT)
                              env=environment, capture_output=True, text=True, timeout=60)
         return ran, pathlib.Path(output).read_text(encoding="utf-8") if os.path.exists(output) else ""
 
+
+
+class HistoryAPullRequestDidNotBring(unittest.TestCase):
+    """The gate step, run as GitHub runs it, on a repository whose base holds a finding."""
+
+    def setUp(self):
+        self.repo = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.repo, True)
+        _git(self.repo, "init", "-q", "-b", "main")
+        _git(self.repo, "commit", "-q", "--allow-empty", "-m", "base")
+        self.base = _git(self.repo, "rev-parse", "HEAD")
+        _git(self.repo, "switch", "-q", "-c", "pr")
+        _git(self.repo, "commit", "-q", "--allow-empty", "-m", "pr")
+        self.on_pr = _git(self.repo, "rev-parse", "HEAD")
+
+    def _gate(self, *commits, fail_on_base="false", event="pull_request") -> int:
+        findings = [{"signature_id": "evil-merge", "path": "p", "commit_sha": c} for c in commits]
+        reports = os.path.join(self.repo, ".reports")
+        os.makedirs(reports, exist_ok=True)
+        pathlib.Path(reports, "latest.json").write_text(json.dumps(
+            {"any_error": False, "results": [{"infected": True, "findings": findings}]}),
+            encoding="utf-8")
+        values = {"inputs.fail-on": "infected", "inputs.fail-on-base": fail_on_base,
+                  "github.event_name": event, "steps.scan.outputs.infected": "1",
+                  "steps.scan.outputs.suspicious": "0", "steps.scan.outputs.scan-rc": "1",
+                  "steps.scan.outputs.verdict": "infected"}
+        script = textwrap.dedent(re.search(r"\n      run: \|\n(.*)", _step("Enforce verdict gate"),
+                                           re.S).group(1))
+        script = re.sub(r"\$\{\{ ([^}]+?) \}\}", lambda m: values[m.group(1)], script)
+        environment = {**os.environ, "GITHUB_WORKSPACE": self.repo, "SAW_GUARD_REPORTS_DIR": reports,
+                       "SAW_GUARD_BASE_SHA": self.base, "GITHUB_ACTION_PATH": str(_ROOT)}
+        return subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script],
+                              env=environment, cwd=self.repo, capture_output=True, text=True,
+                              timeout=60).returncode
+
+    def test_by_default_history_in_the_base_fails_the_pull_request(self):
+        self.assertEqual(self._gate(self.base, fail_on_base="true"), 1)
+
+    def test_opted_out_only_history_in_the_base_passes(self):
+        self.assertEqual(self._gate(self.base), 0)
+
+    def test_opted_out_a_finding_the_pull_request_brought_still_fails(self):
+        self.assertEqual(self._gate(self.base, self.on_pr), 1)
+        self.assertEqual(self._gate(self.base, None), 1)
+
+    def test_opted_out_a_push_still_fails(self):
+        self.assertEqual(self._gate(self.base, event="push"), 1)
+
+    def test_the_gate_asks_for_the_answer_the_command_gives(self):
+        self.assertIn(f'[ "$answer" = "{ONLY_HISTORY}" ]', _step("Enforce verdict gate"))
+
+
+def _git(repo: str, *args: str) -> str:
+    env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+    return subprocess.run(["git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@t",
+                           "-c", "commit.gpgsign=false", *args],
+                          check=True, capture_output=True, text=True, env=env).stdout.strip()
 
 if __name__ == "__main__":
     unittest.main()

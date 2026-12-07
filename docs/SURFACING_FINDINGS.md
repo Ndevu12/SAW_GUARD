@@ -11,7 +11,7 @@ and needs nothing.
 permissions:
   contents: read
   security-events: write   # ONLY if upload-sarif: true — lets SARIF reach code scanning
-  pull-requests: write     # ONLY if pr-comment: true    — lets the sticky comment be posted
+  pull-requests: write     # lets the sticky PR comment (on by default) be posted
 
     steps:
       - uses: actions/checkout@v4
@@ -21,7 +21,6 @@ permissions:
         with:
           upload-sarif: true      # Security tab + inline annotation on the exact line
           upload-artifact: true   # redacted reports + SARIF + fix patches, attached to the run
-          pr-comment: true        # one sticky PR comment with per-finding guidance
 ```
 
 ## The CI log
@@ -39,7 +38,7 @@ flip the repo-default token to read/write:
 
 - `upload-sarif: true` → `security-events: write`. Nothing else in SAW Guard uses it; the scan and gate
   stay on `contents: read`.
-- `pr-comment: true` → `pull-requests: write`.
+- `pr-comment` (on by default) → `pull-requests: write`.
 - `upload-artifact: true` → **no extra permission** (artifact upload uses the Actions runtime token,
   which works even on fork PRs).
 

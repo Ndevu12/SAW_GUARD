@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- On a pull request, the summary and PR comment say whether each finding is already in the base branch's history, only on other branches, or brought by the pull request, and what to do. A new `fail-on-base` input, `true` by default, keeps failing the pull request on history it did not bring; `false` reports it without failing (#42).
+
+### Changed
+
+- The PR comment is on by default (`pr-comment: true`); it needs `pull-requests: write` and falls back to a notice without it.
+
 ### Fixed
 
 - Remediation that files an issue or a patch instead of a pull request no longer fails the job with only an exit code; the verdict gate decides, and says why. A history that still carries the payload is reported with the steps to take (#41).

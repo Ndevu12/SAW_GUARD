@@ -12,6 +12,17 @@ the gate red:
 - **`never`** — report-only: the verdict never fails the job, but the outputs and step summary
   still carry it. Useful for a scheduled sweep that feeds a notification step.
 
+## History a pull request did not bring
+
+On a pull request, each finding from history is placed by its commit: already in the base branch,
+only on other branches, or brought by the pull request. The summary and PR comment group them that
+way and say what to do. By default (`fail-on-base: true`) they all fail the pull request. With
+`fail-on-base: false`, a pull request whose findings are all in history it did not bring passes,
+with an error annotation saying so. A finding that cannot be placed counts as brought by the pull
+request. Pushes fail on any finding.
+
+## Failing closed
+
 Whatever the tier, SAW Guard **fails closed**: if the scan errored (e.g. an unreadable or malformed
 config), scanned no target (missing `actions/checkout` or a wrong path), or hit a usage error, the
 job goes **red** — even under `fail-on: never` — rather than reporting a green no-op. A security
