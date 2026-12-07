@@ -7,7 +7,7 @@ from the report is printed but its known codes and a pull request's number.
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 TITLE = "SAW Guard remediation"
 
@@ -40,6 +40,14 @@ _CAUSES = {
     "issue-not-filed": "no issue could be filed either — give the job `issues: write`",
 }
 
+_DELIVERED = ("pr", "skipped", "fork-pr", "prepared", "issue", "patch")
+
+_HISTORY_REMAINS = (
+    "The repository's history still carries the payload, which no pull request can remove — "
+    "rewrite the affected branches and have the host drop its cached refs, as "
+    "https://github.com/Ndevu12/SAW_GUARD/blob/main/docs/REMEDIATION.md#when-the-history-carries-it "
+    "describes")
+
 _NEWER_SCANNER = "set `version` to a release whose `saw fix` takes `--json`"
 _SCANNER_CANNOT_SAY = f"the installed scanner cannot report it — {_NEWER_SCANNER}"
 _SCANNER_CANNOT_SAY_WHY = f"the installed scanner cannot say why — {_NEWER_SCANNER}"
@@ -55,6 +63,7 @@ class Remediation:
     cause: str = ""
     pull_request: int | None = None
     note: str = ""
+    history_holds_payload: bool = False
 
 
 def read(report: str | None, *, patches: bool) -> Remediation:
@@ -74,7 +83,8 @@ def read(report: str | None, *, patches: bool) -> Remediation:
     graded = [_graded(r) for r in records if isinstance(r, dict)]
     if not graded:
         return Remediation("unknown", note=_NO_REPORT)
-    return max(graded, key=lambda r: _ORDER.index(r.outcome))
+    worst = max(graded, key=lambda r: _ORDER.index(r.outcome))
+    return replace(worst, history_holds_payload=any(r.history_holds_payload for r in graded))
 
 
 def _graded(record: dict) -> Remediation:
@@ -85,7 +95,13 @@ def _graded(record: dict) -> Remediation:
     number = record.get("pull_request")
     return Remediation(outcome if outcome in _ORDER else "unknown",
                        cause if cause in _CAUSES else "",
-                       number if isinstance(number, int) and not isinstance(number, bool) else None)
+                       number if isinstance(number, int) and not isinstance(number, bool) else None,
+                       history_holds_payload=record.get("history_holds_payload") is True)
+
+
+def delivered(r: Remediation) -> bool:
+    """Tell whether saw delivered a pull request or a rung below one. Takes the remediation."""
+    return r.outcome in _DELIVERED
 
 
 def warning(r: Remediation) -> str | None:
@@ -94,6 +110,14 @@ def warning(r: Remediation) -> str | None:
     if r.outcome in ("pr", "skipped"):
         return None
     return f"::warning title={TITLE}::{_sentence(r)}"
+
+
+def history_warning(r: Remediation) -> str | None:
+    """Write the warning for a history that still carries the payload, or None. Takes the
+    remediation."""
+    if not r.history_holds_payload:
+        return None
+    return f"::warning title={TITLE}::{_HISTORY_REMAINS}."
 
 
 def summary_line(r: Remediation) -> str:
@@ -105,6 +129,8 @@ def summary_line(r: Remediation) -> str:
         said = "the default branch had nothing to fix."
     else:
         said = _sentence(r)
+    if r.history_holds_payload:
+        said += f" {_HISTORY_REMAINS}."
     return f"**{TITLE}**: {said}\n"
 
 

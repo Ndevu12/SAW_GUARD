@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Fixed
+
+- Remediation that files an issue or a patch instead of a pull request no longer fails the job with only an exit code; the verdict gate decides, and says why. A history that still carries the payload is reported with the steps to take (#41).
+
 ### Security
 
 - Python in every step runs isolated from the scanned repository, which could otherwise run its own code inside SAW Guard and change its verdict (GHSA-2mcr-9ff5-2qp3).

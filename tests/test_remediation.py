@@ -12,7 +12,8 @@ from contextlib import redirect_stdout
 from io import StringIO
 
 from guard import remediation
-from guard.remediation import Remediation, read, summary_line, warning
+from guard.__main__ import REMEDIATION_NOT_DELIVERED
+from guard.remediation import Remediation, delivered, history_warning, read, summary_line, warning
 
 SETTING = "Allow GitHub Actions to create and approve pull requests"
 
@@ -21,9 +22,12 @@ def _report(*records: dict) -> str:
     return json.dumps({"results": list(records)})
 
 
-def _record(remediation_: str, cause: str = "", pull_request=None) -> dict:
-    return {"repository": "/home/runner/work/r/r", "remediation": remediation_, "cause": cause,
-            "pull_request": pull_request, "url": ""}
+def _record(remediation_: str, cause: str = "", pull_request=None, history=None) -> dict:
+    record = {"repository": "/home/runner/work/r/r", "remediation": remediation_, "cause": cause,
+              "pull_request": pull_request, "url": ""}
+    if history is not None:
+        record["history_holds_payload"] = history
+    return record
 
 
 class TestWhatRemediationCameTo(unittest.TestCase):
@@ -70,6 +74,51 @@ class TestWhatRemediationCameTo(unittest.TestCase):
                 self.assertEqual(read(report, patches=False).outcome, "unknown")
 
 
+class TestOnlyTheVerdictDecidesTheJob(unittest.TestCase):
+    def test_whatever_saw_delivered_leaves_the_job_to_the_verdict(self):
+        for outcome in ("pr", "skipped", "fork-pr", "prepared", "issue", "patch"):
+            with self.subTest(outcome=outcome):
+                self.assertTrue(delivered(read(_report(_record(outcome)), patches=False)))
+
+    def test_a_broken_or_unknown_remediation_is_not_delivered(self):
+        self.assertFalse(delivered(read(_report(_record("failed", "forbidden")), patches=False)))
+        self.assertFalse(delivered(read(None, patches=False)))
+        self.assertFalse(delivered(read("not json", patches=False)))
+
+    def test_one_broken_target_among_delivered_ones_is_not_delivered(self):
+        self.assertFalse(delivered(read(_report(_record("pr", pull_request=1), _record("failed")),
+                                        patches=False)))
+
+
+class TestAHistoryThatStillCarriesThePayload(unittest.TestCase):
+    def test_it_is_said_when_any_target_reports_it(self):
+        came_to = read(_report(_record("pr", pull_request=2), _record("issue", history=True)),
+                       patches=False)
+        self.assertTrue(came_to.history_holds_payload)
+        said = history_warning(came_to)
+        self.assertTrue(said.startswith(f"::warning title={remediation.TITLE}::The repository's history"))
+        self.assertIn("#when-the-history-carries-it", said)
+        self.assertIn("no pull request can remove", summary_line(came_to))
+
+    def test_it_is_not_said_unless_saw_reports_exactly_true(self):
+        for history in (None, False, "true", 1):
+            with self.subTest(history=history):
+                came_to = read(_report(_record("issue", history=history)), patches=False)
+                self.assertIsNone(history_warning(came_to))
+                self.assertNotIn("history", summary_line(came_to))
+
+    def test_its_warning_is_one_line_with_one_command(self):
+        said = history_warning(Remediation("issue", history_holds_payload=True))
+        self.assertNotIn("\n", said)
+        self.assertNotIn("%", said)
+        self.assertEqual(said.count("::"), 2)
+
+    def test_the_docs_hold_the_section_it_links_to(self):
+        docs = os.path.join(os.path.dirname(__file__), os.pardir, "docs", "REMEDIATION.md")
+        with open(docs, encoding="utf-8") as fh:
+            self.assertIn("\n## When the history carries it\n", fh.read())
+
+
 class TestNothingFromTheReportReachesTheRun(unittest.TestCase):
     HOSTILE = "x\n::error::forged%0A::set-output name=a::b"
 
@@ -112,8 +161,8 @@ class TestTheRemediationCommand(unittest.TestCase):
                 fh.write(report)
         printed = StringIO()
         with redirect_stdout(printed):
-            run_remediation(Config(remediation_report=path, github_output=output,
-                                   step_summary=step_summary, patches=patches))
+            self.status = run_remediation(Config(remediation_report=path, github_output=output,
+                                                 step_summary=step_summary, patches=patches))
         with open(output, encoding="utf-8") as fh, open(step_summary, encoding="utf-8") as sh:
             return fh.read(), printed.getvalue(), sh.read()
 
@@ -132,6 +181,17 @@ class TestTheRemediationCommand(unittest.TestCase):
         output, printed, _ = self._run(None)
         self.assertEqual(output, "remediation=unknown\n")
         self.assertIn("::warning", printed)
+        self.assertEqual(self.status, REMEDIATION_NOT_DELIVERED)
+
+    def test_an_issue_filed_for_manual_review_passes_and_says_the_history_needs_a_person(self):
+        output, printed, step_summary = self._run(_report(_record("issue", history=True)))
+        self.assertEqual((output, self.status), ("remediation=issue\n", 0))
+        self.assertEqual(printed.count("::warning"), 2)
+        self.assertIn("no pull request can remove", step_summary)
+
+    def test_a_refused_pull_request_fails_the_step(self):
+        self._run(_report(_record("failed", "forbidden")))
+        self.assertEqual(self.status, REMEDIATION_NOT_DELIVERED)
 
 
 if __name__ == "__main__":
