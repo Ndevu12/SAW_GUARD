@@ -300,7 +300,7 @@ runs:
       # in the PR has nothing to remediate; the red gate on the PR is the remedy). The step fails
       # only when remediation broke or cannot say what it came to; the verdict gate decides the rest.
       run: |
-        set -uo pipefail
+        set +e -uo pipefail
         if ! fix_help=$(saw fix -h 2>/dev/null); then
           echo "::error::remediate is 'pr' but the installed stayawakebot lacks 'saw fix' — set 'version' to a release that ships it." >&2
           exit 1

@@ -3,13 +3,16 @@
 scan reached a verdict (issue #41)."""
 from __future__ import annotations
 
+import os
 import pathlib
 import re
+import subprocess
+import tempfile
+import textwrap
 import unittest
 
-from guard.__main__ import REMEDIATION_NOT_DELIVERED
-
-_ACTION = (pathlib.Path(__file__).resolve().parents[1] / "action.yml").read_text(encoding="utf-8")
+_ROOT = pathlib.Path(__file__).resolve().parents[1]
+_ACTION = (_ROOT / "action.yml").read_text(encoding="utf-8")
 
 
 def _step(name: str) -> str:
@@ -25,11 +28,36 @@ class TheVerdictGateDecidesAlone(unittest.TestCase):
                       _step("Enforce verdict gate"))
 
     def test_a_delivered_remediation_passes_its_step_and_a_broken_one_keeps_the_status(self):
-        step = _step("Remediate")
-        self.assertIn("came_to=$?", step)
-        self.assertRegex(step, r"\n\s+0\) exit 0 ;;")
-        self.assertRegex(step, rf"\n\s+{REMEDIATION_NOT_DELIVERED}\) exit \"\$rc\" ;;")
-        self.assertRegex(step, r"\*\) echo \"remediation=unknown\"[^;]*?exit \"\$rc\" ;;")
+        for outcome, saw_status, step_status in (("issue", 2, 0), ("pr", 0, 0), ("failed", 2, 2)):
+            with self.subTest(outcome=outcome):
+                ran, output = _remediate(outcome, saw_status)
+                self.assertEqual((ran.returncode, output), (step_status, f"remediation={outcome}\n"))
+
+    def test_a_report_guard_cannot_read_is_unknown_and_keeps_the_status(self):
+        ran, output = _remediate("unreadable", 2)
+        self.assertEqual((ran.returncode, output), (2, "remediation=unknown\n"))
+
+
+def _remediate(outcome: str, saw_status: int) -> tuple[subprocess.CompletedProcess, str]:
+    """Run the remediate step as GitHub runs a bash step, with a `saw` that reports `outcome` and
+    exits `saw_status`. Returns the run and the step's outputs."""
+    script = re.search(r"\n      run: \|\n(.*)", _step("Remediate"), re.S).group(1)
+    script = textwrap.dedent(script).replace("${{ steps.scan.outputs.config }}", "")
+    record = '"x"' if outcome == "unreadable" else f'{{"results": [{{"remediation": "{outcome}"}}]}}'
+    with tempfile.TemporaryDirectory() as folder:
+        bin_dir, output = os.path.join(folder, "bin"), os.path.join(folder, "output")
+        os.mkdir(bin_dir)
+        saw = os.path.join(bin_dir, "saw")
+        with open(saw, "w", encoding="utf-8") as fh:
+            fh.write(f"#!/bin/sh\n[ \"$2\" = -h ] && {{ echo --json; exit 0; }}\necho '{record}'\nexit {saw_status}\n")
+        os.chmod(saw, 0o755)
+        environment = {**os.environ, "PATH": bin_dir + os.pathsep + os.environ["PATH"],
+                       "GITHUB_WORKSPACE": folder, "RUNNER_TEMP": folder, "GITHUB_OUTPUT": output,
+                       "GITHUB_STEP_SUMMARY": os.path.join(folder, "summary"),
+                       "GITHUB_ACTION_PATH": str(_ROOT)}
+        ran = subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script],
+                             env=environment, capture_output=True, text=True, timeout=60)
+        return ran, pathlib.Path(output).read_text(encoding="utf-8") if os.path.exists(output) else ""
 
 
 if __name__ == "__main__":
