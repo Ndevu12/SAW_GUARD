@@ -18,8 +18,8 @@ from dataclasses import dataclass, fields
 
 # field name → environment variable name.
 _ENV = {
-    "redacted_report": "SAW_GUARD_REDACTED",
-    "comment_artifact": "SAW_GUARD_COMMENT_ARTIFACT",  # a fork's gate run's report, zipped (untrusted)     # scanner's REDACTED latest.json (preferred data source)
+    "redacted_report": "SAW_GUARD_REDACTED",     # scanner's REDACTED latest.json (preferred data source)
+    "comment_artifact": "SAW_GUARD_COMMENT_ARTIFACT",  # a fork's gate-run report, zipped (untrusted)
     "full_report": "SAW_GUARD_REPORT",           # full-evidence report.json (fallback; evidence never rendered)
     "summary_out": "SAW_GUARD_SUMMARY_OUT",       # where the shareable body is written (PR comment reuses it)
     "step_summary": "GITHUB_STEP_SUMMARY",    # the run-page step summary (GitHub-provided)

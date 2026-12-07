@@ -59,10 +59,13 @@ class ForgedLabelsStayInert(unittest.TestCase):
                          Config(verdict="infected", scan_rc="1"))
         self.assertIn("**[`[a](//evil)` · `<a href=//e>`]**", body)
 
-    def test_a_known_label_reads_as_a_word(self):
-        body, _ = render({"any_infected": True, "results": [{"infected": True, "findings": [_FINDING]}]},
-                         Config(verdict="infected", scan_rc="1"))
-        self.assertIn("**[high · confirmed]**", body)
+    def test_every_label_saw_writes_reads_as_a_word(self):
+        for confidence in ("confirmed", "heuristic", "residue", "informational"):
+            with self.subTest(confidence=confidence):
+                finding = {**_FINDING, "severity": "low", "confidence": confidence}
+                body, _ = render({"any_infected": True, "results": [{"infected": True, "findings": [finding]}]},
+                                 Config(verdict="infected", scan_rc="1"))
+                self.assertIn(f"**[low · {confidence}]**", body)
 
 
 if __name__ == "__main__":
