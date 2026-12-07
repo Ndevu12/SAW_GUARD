@@ -74,6 +74,6 @@ class GitAncestry:
     def _git(self, *args: str) -> subprocess.CompletedProcess | None:
         try:
             return subprocess.run(["git", "-C", self._repo, *args], capture_output=True, text=True,
-                                  timeout=60)
+                                  errors="replace", timeout=60)
         except (OSError, subprocess.SubprocessError):
             return None

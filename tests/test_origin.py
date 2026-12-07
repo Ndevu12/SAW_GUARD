@@ -89,6 +89,12 @@ class GitPlacesRealCommits(unittest.TestCase):
         self.assertEqual(place(_finding(self.on_pr), change, ancestry), Placed(THIS_CHANGE))
         self.assertEqual(place(_finding("4" * 40), change, ancestry), Placed(THIS_CHANGE))
 
+    def test_a_branch_name_that_is_not_utf8_is_still_named(self):
+        _git(self.repo, "update-ref", "refs/heads/evil\udcff", self.elsewhere)  # the byte 0xff
+        placed = place(_finding(self.elsewhere), Change(base=self.base), GitAncestry(self.repo))
+        self.assertEqual(placed.origin, OTHER_BRANCHES)
+        self.assertIn("stale", placed.branches)
+
 
 class TheSummarySaysWhereEachCameFrom(unittest.TestCase):
     def _render(self):

@@ -441,11 +441,11 @@ runs:
         earlier_marker="<!-- strix-worm-scan-summary -->"
         repo="$GITHUB_REPOSITORY"
         if ! command -v gh >/dev/null 2>&1 || ! command -v jq >/dev/null 2>&1; then
-          echo "::notice::SAW Guard: 'gh'/'jq' unavailable — PR comment skipped."
+          echo "::warning title=SAW Guard PR comment::'gh' or 'jq' is not installed on this runner, so the pull request was not commented on."
           exit 0
         fi
         if [ ! -s "$body" ]; then
-          echo "::notice::SAW Guard: no rendered summary — PR comment skipped."
+          echo "::warning title=SAW Guard PR comment::the summary could not be rendered, so the pull request comment was not updated — see the summary step's log."
           exit 0
         fi
         me="$(gh api user --jq .login 2>/dev/null)"

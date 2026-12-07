@@ -102,7 +102,6 @@ jobs:
         with:
           upload-sarif: true
           upload-artifact: true
-          pr-comment: true
       - name: Assert the run stayed green and the SARIF was generated
         run: |
           # A clean scan with every surface enabled must still PASS — the visibility layer is
@@ -135,7 +134,6 @@ jobs:
           config-file: tests/detection-check.yml
           upload-sarif: true
           upload-artifact: true
-          pr-comment: true
       - name: Assert the gate still fired (features are additive, they don't launder the verdict)
         if: always()
         run: |
