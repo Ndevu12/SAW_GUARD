@@ -14,6 +14,9 @@ All notable changes to this project are documented here. The format is based on
 
 ### Changed
 
+- With a saw that reports when each finding went in (`went_in` in `saw scan --json`), the summary
+  and PR comment show saw's date, including the commit that added the text a finding matched. With
+  an older saw, SAW Guard still reads the dates with git.
 - When the PR comment cannot be posted, the warning says why: a missing `pull-requests: write`, GitHub's rate limit, or content GitHub refused.
 - The summary and PR comment list every finding and say the repository needs remediation, whether or not the pull request brought it (#42).
 - The PR comment is posted on every pull request; the `pr-comment` input is removed. It needs `pull-requests: write`, and the run warns when it cannot comment. Only a comment the token's own account wrote is updated.

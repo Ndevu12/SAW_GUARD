@@ -12,7 +12,7 @@ import unittest.mock
 
 from guard import history
 from guard.config import Config
-from guard.history import COMMIT, FILE, LINE, GitHistory, WentIn
+from guard.history import ADDED, COMMIT, FILE, FILES, LINE, GitHistory, WentIn, reported_by_saw
 from guard.summary import render
 
 
@@ -102,6 +102,59 @@ class DatingNeverCostsTheSummary(unittest.TestCase):
             self.assertIsNone(dating({}))
             self.assertIsNone(dating({}))
         self.assertEqual(out.getvalue().count("::warning title=SAW Guard summary::"), 1)
+
+
+class SawsOwnDateIsUsedWhenSawGivesOne(unittest.TestCase):
+    _SHA = "a" * 40
+
+    def _dating(self):
+        from guard.__main__ import _dating
+
+        class NoGit:
+            def went_in(self, finding):
+                raise AssertionError("git was asked")
+        return _dating(NoGit())
+
+    def test_saws_date_is_shown_and_git_is_not_asked(self):
+        for how, shown in (("commit", COMMIT), ("added", ADDED), ("line", LINE), ("files", FILES)):
+            with self.subTest(how=how):
+                finding = {"went_in": {"commit": self._SHA, "date": "2026-11-02", "how": how}}
+                self.assertEqual(self._dating()(finding), WentIn("a" * 12, "2026-11-02", shown))
+
+    def test_saws_null_is_no_date_not_a_guess(self):
+        self.assertIsNone(self._dating()({"path": "a.js", "went_in": None}))
+
+    def test_anything_saw_gives_that_this_version_does_not_read_is_no_date(self):
+        for went_in in ({"commit": "HEAD", "date": "2026-11-02", "how": "added"},
+                        {"commit": self._SHA, "date": "2026-11-02T10:00", "how": "added"},
+                        {"commit": self._SHA, "date": "2026-11-02", "how": "guessed"},
+                        {"commit": self._SHA + "`", "date": "2026-11-02", "how": "added"},
+                        "2026-11-02", ["x"], 1):
+            with self.subTest(went_in=went_in):
+                self.assertIsNone(reported_by_saw(went_in))
+
+    def test_without_saws_date_git_is_asked(self):
+        from guard.__main__ import _dating
+        asked = []
+
+        class Git:
+            def went_in(self, finding):
+                asked.append(finding)
+                return WentIn("b" * 12, "2026-11-03", FILE)
+        self.assertEqual(_dating(Git())({"path": "a.js"}).how, FILE)
+        self.assertEqual(len(asked), 1)
+
+    def test_each_kind_reads_as_its_own_label(self):
+        cfg = Config(server_url="https://github.com", repository="o/r", run_id="1", scan_rc="1",
+                     summary_out="", step_summary="")
+        rows = []
+        for how in (COMMIT, ADDED, LINE, FILE, FILES):
+            body, _ = render({"verdict": "infected", "results": [{"target": "t", "findings": [
+                {"signature_id": "s", "severity": "high", "confidence": "confirmed", "path": "a.js"}]}]},
+                cfg, lambda _f, how=how: WentIn("c" * 12, "2026-11-04", how))
+            rows.append(next(line for line in body.splitlines() if "2026-11-04" in line))
+        self.assertEqual(len(set(rows)), 5, rows)
+        self.assertIn("added in", rows[1])
 
 
 class TheSummarySaysWhatAndWhen(unittest.TestCase):

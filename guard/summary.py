@@ -18,7 +18,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from guard.config import Config
-from guard.history import COMMIT, FILE, LINE, WentIn
+from guard.history import ADDED, COMMIT, FILE, FILES, LINE, WentIn
 from guard.markdown import code, plain, sanitize, yaml_dq
 from guard.report import iter_findings
 
@@ -37,7 +37,8 @@ def _label(value: object, known: frozenset[str]) -> str:
     return value if isinstance(value, str) and value in known else code(str(value), 20)
 
 
-_WENT_IN = {COMMIT: "in commit", LINE: "line last written in", FILE: "file last changed in"}
+_WENT_IN = {COMMIT: "in commit", ADDED: "added in", LINE: "line last written in",
+            FILE: "file last changed in", FILES: "its files last changed in"}
 
 
 def _finding_line(finding: dict, went_in: WentIn | None = None) -> str:

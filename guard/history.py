@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""When a finding went into the repository, read with git from the checkout.
+"""When a finding went into the repository: as saw reports it, or read with git from the checkout.
 
 A finding in a commit went in with that commit. A finding on a line went in with the commit that
 last wrote the line. Any other finding in a file is dated by the commit that last changed the file,
@@ -28,15 +28,31 @@ _STORED_HISTORY = {"GIT_NO_REPLACE_OBJECTS": "1", "GIT_GRAFT_FILE": os.devnull,
                    "GIT_NO_LAZY_FETCH": "1", "GIT_TERMINAL_PROMPT": "0"}
 
 COMMIT = "commit"     # the finding is in this commit
+ADDED = "added"       # the commit that added the text the finding matched (saw)
 LINE = "line"         # the commit that last wrote the finding's line
 FILE = "file"         # the commit that last changed the finding's file
+FILES = "files"       # the commit that last changed a file the finding reads (saw)
+
+_REPORTED = {"commit": COMMIT, "added": ADDED, "line": LINE, "files": FILES}
 
 
 @dataclass(frozen=True)
 class WentIn:
     commit: str   # abbreviated id, hex only
     date: str     # YYYY-MM-DD
-    how: str      # COMMIT, LINE or FILE
+    how: str      # COMMIT, ADDED, LINE, FILE or FILES
+
+
+def reported_by_saw(went_in: object) -> WentIn | None:
+    """saw's own `went_in` for a finding, as a WentIn. Takes the value saw gave. Returns None when
+    saw could not tell (`null`) or gave anything this version does not read."""
+    if not isinstance(went_in, dict):
+        return None
+    commit, date, how = went_in.get("commit"), went_in.get("date"), went_in.get("how")
+    if not (isinstance(commit, str) and _COMMIT.fullmatch(commit) and isinstance(date, str)
+            and _DATE.fullmatch(date) and how in _REPORTED):
+        return None
+    return WentIn(commit[:12], date, _REPORTED[how])
 
 
 class GitHistory:

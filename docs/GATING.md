@@ -20,9 +20,11 @@ them all and say the repository needs remediation. A finding in a commit stays i
 the history is cleaned, as [When the history carries it](REMEDIATION.md#when-the-history-carries-it)
 describes.
 
-Each finding says what it flags and, read with git from the checkout, when it went in: the commit
-it is in, the commit that last wrote its line, or the commit that last changed its file, labelled
-as such. A shallow checkout gives no dates; check out with `fetch-depth: 0` to have them.
+Each finding says what it flags and when it went in: the commit it is in, the commit that added
+the text it matched, the commit that last wrote its line, or the commit that last changed its
+files, labelled as such. A saw that reports `went_in` dates its findings itself, and a finding saw
+cannot date gets none. With an older saw, SAW Guard reads the dates with git from the checkout. A
+shallow checkout gives no dates; check out with `fetch-depth: 0` to have them.
 
 ## Failing closed
 
