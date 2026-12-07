@@ -1,0 +1,20 @@
+# Comments on a pull request from a fork, whose own run has a read-only token. Runs in this
+# repository after the gate, never checks out the fork's code, and finds the pull request by the
+# commit the gate ran on. The gate's result stays the authority: a fork controls its own run.
+name: SAW Guard — comment on pull requests from forks
+
+on:
+  workflow_run:
+    workflows: ["SAW Guard — block infected merges"]   # the `name:` of your gate workflow
+    types: [completed]
+
+permissions:
+  actions: read          # the gate run's report
+  pull-requests: write   # the comment
+
+jobs:
+  comment:
+    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.head_repository.full_name != github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: Ndevu12/SAW_GUARD/comment@v0.3.0   # pin to the release's commit SHA, as for the gate

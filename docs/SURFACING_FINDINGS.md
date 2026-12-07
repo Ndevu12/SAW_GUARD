@@ -49,6 +49,12 @@ A `pull_request` from a fork has a read-only token, so SARIF upload and the PR c
 authenticate. SAW Guard falls back to a `::notice::` and carries on — the artifact (which *does* work
 from a fork) still preserves the evidence, and the gate result is unchanged.
 
+To comment on pull requests from forks too, add
+[`examples/saw-guard-comment.yml`](../examples/saw-guard-comment.yml). On a fork's pull request the
+gate keeps its redacted report, and that workflow posts the comment from your repository after the
+gate finishes. It never checks out the fork's code. A fork controls its own run, so on a fork's pull
+request the comment is informative only; the gate's result decides.
+
 ## Everything uploaded is redacted
 
 The SARIF and the JSON/Markdown reports are the scanner's own redacted outputs (evidence is

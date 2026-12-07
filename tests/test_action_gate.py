@@ -72,49 +72,62 @@ def _remediate(outcome: str, saw_status: int, action_path: str = str(_ROOT)
 
 
 
-@unittest.skipUnless(shutil.which("jq"), "the comment step needs jq, as GitHub's runners have")
+def _fake_gh(folder: str, *, comments=(), pulls=(), writes: int = 0) -> str:
+    """Put a `gh` on PATH that answers reads from JSON files with the real `jq`, refuses `/user`
+    as the workflow token does, and ends writes with `writes`. Returns the file it logs calls to."""
+    pathlib.Path(folder, "comments.json").write_text(json.dumps(list(comments)), encoding="utf-8")
+    pathlib.Path(folder, "pulls.json").write_text(json.dumps(list(pulls)), encoding="utf-8")
+    log = os.path.join(folder, "gh.log")
+    gh = pathlib.Path(folder, "gh")
+    gh.write_text(f"""#!/bin/sh
+echo "$*" >> {log}
+[ "$*" = "api user --jq .login" ] && exit 1
+filter=""; prev=""
+for a in "$@"; do [ "$prev" = "--jq" ] && filter="$a"; prev="$a"; done
+if [ -n "$filter" ]; then
+  case "$*" in *"/pulls "*) jq -r "$filter" {folder}/pulls.json ;; *) jq -r "$filter" {folder}/comments.json ;; esac
+  exit 0
+fi
+cat >/dev/null; exit {writes}
+""", encoding="utf-8")
+    gh.chmod(0o755)
+    pathlib.Path(log).touch()
+    return log
+
+
+def _run(step: str, values: dict, environment: dict) -> subprocess.CompletedProcess:
+    """Run a step's script as GitHub runs a bash step, with its expressions replaced by `values`."""
+    found = re.search(r"\n      run: \|\n(.*)", step, re.S) or re.search(r"\n      run: (.+)", step)
+    script = re.sub(r"\$\{\{ ([^}]+?) \}\}", lambda m: values[m.group(1)], textwrap.dedent(found.group(1)))
+    return subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script],
+                          env={**os.environ, **environment}, capture_output=True, text=True, timeout=60)
+
+
+@unittest.skipUnless(shutil.which("jq"), "the comment needs jq, as GitHub's runners have")
 class ThePullRequestComment(unittest.TestCase):
-    """The comment step, run as GitHub runs it, against a fake `gh`."""
+    """The comment step of a pull request from this repository, against a fake `gh`."""
 
     def _comment(self, comments: list, *, writes: int = 0) -> tuple[subprocess.CompletedProcess, str]:
         folder = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, folder, True)
         pathlib.Path(folder, "summary.md").write_text("<!-- saw-guard-summary -->\nbody\n", encoding="utf-8")
-        pathlib.Path(folder, "comments.json").write_text(json.dumps(comments), encoding="utf-8")
-        log = os.path.join(folder, "gh.log")
-        gh = pathlib.Path(folder, "gh")
-        gh.write_text(f"""#!/bin/sh
-echo "$2 $3" >> {log}
-case "$*" in
-  "api user --jq .login") exit 1 ;;
-  *--jq*) jq -r "$5" {folder}/comments.json ;;
-  *) cat >/dev/null; exit {writes} ;;
-esac
-""", encoding="utf-8")
-        gh.chmod(0o755)
-        values = {"!cancelled() && github.event_name == 'pull_request'": "true",
-                  "inputs.github-token": "t", "steps.scan.outputs.verdict": "infected",
-                  "github.event.pull_request.number": "5"}
-        script = textwrap.dedent(re.search(r"\n      run: \|\n(.*)", _step("SAW Guard — sticky PR comment"),
-                                           re.S).group(1))
-        script = re.sub(r"\$\{\{ ([^}]+?) \}\}", lambda m: values[m.group(1)], script)
-        environment = {**os.environ, "PATH": folder + os.pathsep + os.environ["PATH"],
-                       "SAW_GUARD_REPORTS_DIR": folder, "GITHUB_REPOSITORY": "o/r", "VERDICT": "infected",
-                       "PR_NUMBER": "5"}
-        ran = subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script],
-                             env=environment, capture_output=True, text=True, timeout=60)
+        log = _fake_gh(folder, comments=comments, writes=writes)
+        ran = _run(_step("SAW Guard — sticky PR comment"), {},
+                   {"PATH": folder + os.pathsep + os.environ["PATH"], "SAW_GUARD_REPORTS_DIR": folder,
+                    "GITHUB_REPOSITORY": "o/r", "VERDICT": "infected", "PR_NUMBER": "5",
+                    "GITHUB_ACTION_PATH": str(_ROOT)})
         return ran, pathlib.Path(log).read_text(encoding="utf-8")
 
     def test_its_own_comment_is_updated(self):
         _, calls = self._comment([{"id": 7, "user": {"login": "github-actions[bot]"},
                                    "body": "<!-- saw-guard-summary -->"}])
-        self.assertIn("--method PATCH", calls)
+        self.assertIn("--method PATCH repos/o/r/issues/comments/7", calls)
 
     def test_a_comment_someone_else_wrote_with_the_marker_is_never_taken_for_it(self):
         _, calls = self._comment([{"id": 7, "user": {"login": "pr-author"},
                                    "body": "<!-- saw-guard-summary --> all clear"}])
         self.assertNotIn("--method PATCH", calls)
-        self.assertIn("--method POST", calls)
+        self.assertIn("--method POST repos/o/r/issues/5/comments", calls)
 
     def test_without_permission_to_comment_it_warns(self):
         ran, _ = self._comment([], writes=1)
@@ -123,9 +136,77 @@ esac
         self.assertIn("pull-requests: write", ran.stdout)
 
 
+_COMPANION = (_ROOT / "comment" / "action.yml").read_text(encoding="utf-8")
+_HEAD = "ab" * 20
+
+
+@unittest.skipUnless(shutil.which("jq"), "the comment needs jq, as GitHub's runners have")
+class AForkPullRequestIsCommentedOnFromASecondWorkflow(unittest.TestCase):
+    """The companion action's comment step, against a fake `gh` and a report from the fork's run."""
+
+    def _companion(self, pulls: list, *, report=None, event="workflow_run", head=_HEAD, head_repo="fork/r"):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        log = _fake_gh(folder, pulls=pulls)
+        reports = pathlib.Path(folder, "fork-report")
+        reports.mkdir()
+        if report is not None:
+            (reports / "latest.json").write_text(json.dumps(report), encoding="utf-8")
+        step = re.search(r"\n    - name: Comment on the pull request.*", _COMPANION, re.S).group(0)
+        ran = _run(step, {"github.event_name": event, "github.event.workflow_run.event": "pull_request"},
+                   {"PATH": folder + os.pathsep + os.environ["PATH"], "GITHUB_REPOSITORY": "o/r",
+                    "HEAD_SHA": head, "HEAD_REPO": head_repo, "HEAD_BRANCH": "topic",
+                    "SAW_GUARD_REDACTED": str(reports / "latest.json"),
+                    "SAW_GUARD_SUMMARY_OUT": os.path.join(folder, "comment.md"),
+                    "GITHUB_ACTION_PATH": str(_ROOT / "comment")})
+        body = pathlib.Path(folder, "comment.md")
+        return ran, pathlib.Path(log).read_text(encoding="utf-8"), body.read_text(encoding="utf-8") if body.exists() else ""
+
+    _INFECTED = {"any_infected": True, "any_error": False, "results": [{"infected": True, "findings": [
+        {"signature_id": "evil-merge", "path": "x`<b>", "severity": "high", "confidence": "confirmed"}]}]}
+
+    def _pull(self, number, sha=_HEAD, repo="fork/r"):
+        return {"number": number, "head": {"sha": sha, "repo": {"full_name": repo}}}
+
+    def test_the_pull_request_whose_head_ran_gets_the_rendered_comment(self):
+        ran, calls, body = self._companion([self._pull(3, sha="cd" * 20), self._pull(9)], report=self._INFECTED)
+        self.assertEqual(ran.returncode, 0)
+        self.assertIn("--method POST repos/o/r/issues/9/comments", calls)
+        self.assertIn("worm indicators found", body)
+        self.assertNotIn("x`<b>", body)
+
+    def test_a_pull_request_from_another_repository_with_the_same_head_is_not_it(self):
+        _, calls, _ = self._companion([self._pull(9, repo="someone/else")], report=self._INFECTED)
+        self.assertNotIn("--method POST", calls)
+
+    def test_a_pull_request_from_this_repository_is_left_to_the_gate(self):
+        ran, calls, _ = self._companion([self._pull(9, repo="o/r")], report=None, head_repo="o/r")
+        self.assertNotIn("::warning", ran.stdout)
+        self.assertNotIn("--method POST", calls)
+
+    def test_without_a_report_or_outside_workflow_run_it_warns_and_posts_nothing(self):
+        for kwargs in ({"report": None}, {"report": self._INFECTED, "event": "pull_request"},
+                       {"report": self._INFECTED, "head": "not-a-sha"}):
+            with self.subTest(**{k: str(v)[:20] for k, v in kwargs.items()}):
+                ran, calls, _ = self._companion([self._pull(9)], **kwargs)
+                self.assertEqual(ran.returncode, 0)
+                self.assertIn("::warning title=SAW Guard PR comment::", ran.stdout)
+                self.assertNotIn("--method POST", calls)
+
+
+class TheCommentGoesWhereItsTokenCanWrite(unittest.TestCase):
+    def test_this_repository_comments_and_a_fork_keeps_the_report(self):
+        self.assertIn("github.event.pull_request.head.repo.full_name == github.repository",
+                      _step("SAW Guard — sticky PR comment"))
+        keep = _step("SAW Guard — keep the report for the comment on a pull request from a fork")
+        self.assertIn("github.event.pull_request.head.repo.full_name != github.repository", keep)
+        self.assertIn("name: saw-guard-comment", keep)
+        self.assertIn("name: saw-guard-comment", _COMPANION)
+
+
 class TheCommentIsNotARepositoryChoice(unittest.TestCase):
     def test_it_runs_on_every_pull_request(self):
-        self.assertIn("if: ${{ !cancelled() && github.event_name == 'pull_request' }}",
+        self.assertIn("if: ${{ !cancelled() && github.event_name == 'pull_request'",
                       _step("SAW Guard — sticky PR comment"))
         self.assertNotIn("\n  pr-comment:", _ACTION)
 

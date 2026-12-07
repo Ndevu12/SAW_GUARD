@@ -425,48 +425,25 @@ runs:
         retention-days: 7
 
     - name: SAW Guard — sticky PR comment with remediation guidance (best-effort, additive)
-      if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+      if: ${{ !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
       shell: bash
-      # Post ONE sticky comment on every pull request, updated in place. Only a comment this token's
-      # own account wrote is reused, so a comment carrying the marker cannot stand in for it. Body
-      # is passed as a file through `jq --rawfile`. Without permission to comment it warns.
       env:
         GH_TOKEN: ${{ inputs.github-token }}
         VERDICT: ${{ steps.scan.outputs.verdict }}
         PR_NUMBER: ${{ github.event.pull_request.number }}
-      run: |
-        set +e
-        body="$SAW_GUARD_REPORTS_DIR/summary.md"   # exported once by the scan step (single source of truth)
-        marker="<!-- saw-guard-summary -->"
-        earlier_marker="<!-- strix-worm-scan-summary -->"
-        repo="$GITHUB_REPOSITORY"
-        if ! command -v gh >/dev/null 2>&1 || ! command -v jq >/dev/null 2>&1; then
-          echo "::warning title=SAW Guard PR comment::'gh' or 'jq' is not installed on this runner, so the pull request was not commented on."
-          exit 0
-        fi
-        if [ ! -s "$body" ]; then
-          echo "::warning title=SAW Guard PR comment::the summary could not be rendered, so the pull request comment was not updated — see the summary step's log."
-          exit 0
-        fi
-        me="$(gh api user --jq .login 2>/dev/null)"
-        [[ "$me" =~ ^[A-Za-z0-9-]+$ ]] || me="github-actions[bot]"
-        existing="$(gh api "repos/$repo/issues/$PR_NUMBER/comments" --paginate \
-                    --jq ".[] | select(.user.login == \"$me\") | select((.body|contains(\"$marker\")) or (.body|contains(\"$earlier_marker\"))) | .id" 2>/dev/null | head -n1)"
-        cannot="::warning title=SAW Guard PR comment::could not comment on this pull request — give the job \`pull-requests: write\` (a pull request from a fork always gets a read-only token)."
-        if [ -n "$existing" ] && [ "$existing" != "null" ]; then
-          jq -n --rawfile b "$body" '{body:$b}' \
-            | gh api --method PATCH "repos/$repo/issues/comments/$existing" --input - >/dev/null 2>&1 \
-            && echo "SAW Guard: updated the sticky PR comment." \
-            || echo "$cannot"
-        elif [ "$VERDICT" != "clean" ]; then
-          jq -n --rawfile b "$body" '{body:$b}' \
-            | gh api --method POST "repos/$repo/issues/$PR_NUMBER/comments" --input - >/dev/null 2>&1 \
-            && echo "SAW Guard: posted a sticky PR comment with remediation guidance." \
-            || echo "$cannot"
-        else
-          echo "SAW Guard: clean with no prior comment — nothing to post."
-        fi
-        exit 0
+      run: BODY="$SAW_GUARD_REPORTS_DIR/summary.md" bash "$GITHUB_ACTION_PATH/scripts/pr-comment.sh"
+
+    # A pull request from a fork gets a read-only token, so its comment is posted by a second
+    # workflow (examples/saw-guard-comment.yml) from the redacted report kept here.
+    - name: SAW Guard — keep the report for the comment on a pull request from a fork
+      if: ${{ !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4.6.2
+      with:
+        name: saw-guard-comment
+        path: ${{ env.SAW_GUARD_REPORTS_DIR }}/latest.json
+        if-no-files-found: ignore
+        overwrite: true
+        retention-days: 3
 
     - name: Enforce verdict gate
       if: ${{ !cancelled() && steps.scan.outcome == 'success' }}

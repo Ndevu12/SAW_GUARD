@@ -8,6 +8,8 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- Pull requests from forks get the PR comment too, through a second workflow you add from
+  `examples/saw-guard-comment.yml`. It never checks out the fork's code.
 - On a pull request, the summary and PR comment say whether each finding is already in the base branch's history, only on other branches, or brought by the pull request, and what to do. All of them still fail the pull request (#42).
 
 ### Changed

@@ -1,0 +1,71 @@
+name: 'SAW Guard — comment on a pull request from a fork'
+description: >-
+  Posts SAW Guard's PR comment for a pull request from a fork, from a `workflow_run` workflow that
+  has the write permission the fork's own run lacks. Never checks out the fork's code.
+author: 'Ndevu12'
+branding:
+  icon: 'message-square'
+  color: 'purple'
+
+inputs:
+  github-token:
+    description: Token that reads the gate run's artifact and comments. Defaults to the workflow token.
+    required: false
+    default: ${{ github.token }}
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1   # v6.3.0
+      with:
+        python-version: '3.13'
+
+    # The report comes from the fork's run, so it is data only: it lands in an empty folder of its
+    # own and is read by SAW Guard's renderer, which escapes every value it prints.
+    - name: Fetch the gate run's report
+      uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093   # v4.3.0
+      continue-on-error: true
+      with:
+        name: saw-guard-comment
+        path: ${{ runner.temp }}/saw-guard-fork-report
+        run-id: ${{ github.event.workflow_run.id }}
+        github-token: ${{ inputs.github-token }}
+
+    - name: Comment on the pull request
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+        HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+        SAW_GUARD_REDACTED: ${{ runner.temp }}/saw-guard-fork-report/latest.json
+        SAW_GUARD_SUMMARY_OUT: ${{ runner.temp }}/saw-guard-fork-comment.md
+      run: |
+        set +e
+        if [ "${{ github.event_name }}" != "workflow_run" ] || [ "${{ github.event.workflow_run.event }}" != "pull_request" ]; then
+          echo "::warning title=SAW Guard PR comment::this action runs from a workflow_run of the SAW Guard workflow on a pull request."
+          exit 0
+        fi
+        if ! [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ && "$HEAD_REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
+          echo "::warning title=SAW Guard PR comment::the gate run names no commit and repository to find its pull request by."
+          exit 0
+        fi
+        if [ "$HEAD_REPO" = "$GITHUB_REPOSITORY" ]; then
+          echo "SAW Guard: a pull request from this repository is commented on by the gate itself."
+          exit 0
+        fi
+        pr="$(gh api --method GET "repos/$GITHUB_REPOSITORY/pulls" -f state=open -f "head=${HEAD_REPO%%/*}:$HEAD_BRANCH" \
+              --jq ".[] | select(.head.sha == \"$HEAD_SHA\" and .head.repo.full_name == \"$HEAD_REPO\") | .number" 2>/dev/null | head -n1)"
+        if ! [[ "$pr" =~ ^[0-9]+$ ]]; then
+          echo "SAW Guard: no open pull request has head $HEAD_SHA any more — nothing to comment on."
+          exit 0
+        fi
+        if [ ! -s "$SAW_GUARD_REDACTED" ]; then
+          echo "::warning title=SAW Guard PR comment::the gate run left no report to comment with — is the SAW Guard workflow named in this workflow's workflow_run?"
+          exit 0
+        fi
+        verdict="$(PYTHONPATH="$GITHUB_ACTION_PATH/.." python3 -P -m guard report-comment)" \
+          || echo "::warning title=SAW Guard PR comment::could not render the comment from the gate run's report."
+        BODY="$SAW_GUARD_SUMMARY_OUT" PR_NUMBER="$pr" VERDICT="$verdict" \
+          bash "$GITHUB_ACTION_PATH/../scripts/pr-comment.sh"
