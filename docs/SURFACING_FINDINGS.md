@@ -17,7 +17,7 @@ permissions:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: Ndevu12/SAW_GUARD@7d3ef571f0094c223902fcfc500838abc46e1d7b
+      - uses: Ndevu12/SAW_GUARD@f5e0d6af1c0baab3053f64012f1c2c1054cd5768
         with:
           upload-sarif: true      # Security tab + inline annotation on the exact line
           upload-artifact: true   # redacted reports + SARIF + fix patches, attached to the run
@@ -71,7 +71,7 @@ separate job), leave `upload-sarif` off and use the `sarif` output with
 [`github/codeql-action/upload-sarif`](https://github.com/github/codeql-action):
 
 ```yaml
-      - uses: Ndevu12/SAW_GUARD@7d3ef571f0094c223902fcfc500838abc46e1d7b
+      - uses: Ndevu12/SAW_GUARD@f5e0d6af1c0baab3053f64012f1c2c1054cd5768
         id: guard
       - uses: github/codeql-action/upload-sarif@v3
         if: always() && steps.guard.outputs.sarif != ''
