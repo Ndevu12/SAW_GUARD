@@ -71,12 +71,21 @@ class GitAncestry:
         self._env = {**{k: v for k, v in env.items() if not k.startswith("GIT_")}, **_STORED_HISTORY}
         self._contains: dict[tuple[str, str], bool | None] = {}
         self._branches: dict[str, list[str]] = {}
+        self._shallow: bool | None = None
 
     def contains(self, tip: str, commit: str) -> bool | None:
         if (tip, commit) not in self._contains:
             ran = self._git("merge-base", "--is-ancestor", commit, tip)
-            self._contains[tip, commit] = {0: True, 1: False}.get(ran.returncode) if ran else None
+            answer = {0: True, 1: False}.get(ran.returncode) if ran else None
+            # A shallow clone can cut a commit off from its tip, so "no" there means "unknown".
+            self._contains[tip, commit] = None if answer is False and self._is_shallow() else answer
         return self._contains[tip, commit]
+
+    def _is_shallow(self) -> bool:
+        if self._shallow is None:
+            ran = self._git("rev-parse", "--is-shallow-repository")
+            self._shallow = not ran or ran.returncode != 0 or ran.stdout.strip() != "false"
+        return self._shallow
 
     def branches_with(self, commit: str) -> list[str]:
         if commit not in self._branches:

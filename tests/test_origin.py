@@ -108,6 +108,16 @@ class GitPlacesRealCommits(unittest.TestCase):
         self.assertEqual(place(_finding(self.elsewhere), Change(base=self.base), GitAncestry(self.repo, os.environ)).origin,
                          OTHER_BRANCHES)
 
+    def test_in_a_shallow_clone_a_commit_not_seen_is_this_change(self):
+        clone = tempfile.mkdtemp()
+        self.addCleanup(lambda: subprocess.run(["rm", "-rf", clone], check=False))
+        _git(self.repo, "switch", "-q", "-c", "deeper", "feature")
+        _git(self.repo, "commit", "-q", "--allow-empty", "-m", "on top")
+        _git(clone, "clone", "-q", "--depth=1", "--no-single-branch", f"file://{self.repo}", ".")
+        _git(clone, "switch", "-q", "deeper")
+        self.assertEqual(place(_finding(self.on_pr), Change(base=self.base), GitAncestry(clone, os.environ)),
+                         Placed(THIS_CHANGE))
+
 
 class GitIsAskedEachQuestionOnce(unittest.TestCase):
     def test_repeated_questions_reuse_the_answer(self):
