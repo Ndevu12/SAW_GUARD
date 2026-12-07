@@ -18,8 +18,8 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from guard.config import Config
+from guard.history import COMMIT, FILE, LINE, WentIn
 from guard.markdown import code, plain, sanitize, yaml_dq
-from guard.origin import BASE, OTHER_BRANCHES, THIS_CHANGE, Placed
 from guard.report import iter_findings
 
 _HISTORY_STEPS = ("https://github.com/Ndevu12/SAW_GUARD/blob/main/docs/REMEDIATION.md"
@@ -37,7 +37,10 @@ def _label(value: object, known: frozenset[str]) -> str:
     return value if isinstance(value, str) and value in known else code(str(value), 20)
 
 
-def _finding_line(finding: dict) -> str:
+_WENT_IN = {COMMIT: "in commit", LINE: "line last written in", FILE: "file last changed in"}
+
+
+def _finding_line(finding: dict, went_in: WentIn | None = None) -> str:
     sev = _label(finding.get("severity", ""), _SEVERITIES)
     conf = _label(finding.get("confidence", ""), _CONFIDENCES)
     sig = sanitize(str(finding.get("signature_id", "")), 80)
@@ -45,9 +48,13 @@ def _finding_line(finding: dict) -> str:
     line = finding.get("line")
     loc = path + (f":{int(line)}" if isinstance(line, int) else "")
     row = f"- **[{sev} · {conf}]** {code(sig)} — {code(loc)}"
-    desc = finding.get("description")
+    desc, category = finding.get("description"), finding.get("category")
     if desc:
         row += f"\n  - {plain(str(desc))}"
+    elif isinstance(category, str) and category:
+        row += f"\n  - {code(category, 60)}"
+    if went_in is not None:
+        row += f"\n  - {_WENT_IN[went_in.how]} {code(went_in.commit, 16)} ({sanitize(went_in.date, 10)})"
     return row
 
 
@@ -94,26 +101,13 @@ def _footer(out: list[str], cfg: Config) -> None:
     out += ["", "---", note]
 
 
-def _history_sections(placed: list[tuple[dict, Placed]], cfg: Config) -> list[str]:
-    """The findings this change did not bring, each group with what it means and what to do."""
-    out: list[str] = []
-    base = [f for f, p in placed if p.origin == BASE]
-    if base:
-        branch = code(cfg.base_ref or "the base branch")
-        out += ["", f"### Already in the history of {branch}", "",
-                f"These are in commits already in {branch}. This pull request did not bring them "
-                f"and cannot remove them; {branch} needs its history cleaned, as "
-                f"[When the history carries it]({_HISTORY_STEPS}) describes. They fail every pull request "
-                f"until it is.", ""]
-        out += [_finding_line(f) for f in base]
-    others = [(f, p) for f, p in placed if p.origin == OTHER_BRANCHES]
-    if others:
-        out += ["", "### Only on other branches", "",
-                "These are in commits no branch being checked here holds. Clean or delete the "
-                "branches named.", ""]
-        for f, p in others:
-            on = ", ".join(code(name) for name in p.branches) or "no branch git could name"
-            out.append(f"{_finding_line(f)}\n  - on {on}")
+def _repository_needs_remediation(findings: list[dict]) -> list[str]:
+    """Every finding is the repository's to remove, whoever brought it."""
+    out = ["", "These are in this repository, whether or not this pull request brought them. Every "
+               "pull request fails until they are removed, so the repository needs remediation."]
+    if any(f.get("commit_sha") is not None for f in findings):
+        out[-1] += (f" A finding in a commit stays in the history until it is cleaned, as "
+                    f"[When the history carries it]({_HISTORY_STEPS}) describes.")
     return out
 
 
@@ -159,10 +153,10 @@ def for_step_summary(body: str, limit: int = STEP_SUMMARY_LIMIT) -> str:
 
 
 def render(payload: dict | None, cfg: Config,
-           where: Callable[[dict], Placed] = lambda _f: Placed(THIS_CHANGE)) -> tuple[str, bool]:
+           went_in: Callable[[dict], WentIn | None] = lambda _f: None) -> tuple[str, bool]:
     """Return (markdown_body, should_surface). ``should_surface`` is False only for a genuinely
     clean, completed scan — the caller then updates an existing sticky comment but neither
-    creates one nor spams the step summary. ``where`` says where each finding came from."""
+    creates one nor spams the step summary."""
     verdict = (cfg.verdict or "").strip()
     aborted = payload is None or cfg.scan_rc not in ("0", "1") or bool((payload or {}).get("any_error"))
 
@@ -208,12 +202,9 @@ def render(payload: dict | None, cfg: Config,
         f"what to do.",
         "",
     ]
-    placed = [(f, where(f)) for _r, f in findings]
-    brought = [f for f, p in placed if p.origin == THIS_CHANGE]
-    if brought:
-        out += ["### Findings"]
-        out += [_finding_line(f) for f in brought]
-    out += _history_sections(placed, cfg)
+    out += ["### Findings"]
+    out += [_finding_line(f, went_in(f)) for _r, f in findings]
+    out += _repository_needs_remediation([f for _r, f in findings])
 
     out += ["", "### What to do", "",
             "1. **Review each file above.** A `confirmed` finding is a decisive signature "

@@ -67,6 +67,28 @@ class TestRenderInjection(unittest.TestCase):
         self.assertEqual(out.count("```") % 2, 0)        # fences balanced — no early close
 
 
+class EveryFindingIsTheRepositorysToRemove(unittest.TestCase):
+    def _render(self, *findings):
+        payload = {"any_infected": True, "any_error": False,
+                   "results": [{"infected": True, "findings": list(findings)}]}
+        return render(payload, Config(verdict="infected", scan_rc="1"))[0]
+
+    def test_every_finding_is_listed_and_the_repository_needs_remediation(self):
+        body = self._render({"signature_id": "w", "path": "a.js", "severity": "high", "confidence": "confirmed"},
+                            {"signature_id": "m", "path": "b.js", "commit_sha": "c" * 40,
+                             "severity": "high", "confidence": "confirmed"})
+        listed = body.split("### Findings")[1].split("### What to do")[0]
+        self.assertIn("`a.js`", listed)
+        self.assertIn("`b.js`", listed)
+        self.assertIn("whether or not this pull request brought them", listed)
+        self.assertIn("the repository needs remediation", listed)
+        self.assertIn("#when-the-history-carries-it", listed)
+
+    def test_the_history_steps_are_linked_only_for_a_finding_in_a_commit(self):
+        body = self._render({"signature_id": "w", "path": "a.js", "severity": "high", "confidence": "confirmed"})
+        self.assertNotIn("#when-the-history-carries-it", body)
+
+
 class TestRenderSurface(unittest.TestCase):
     def test_clean_does_not_surface_but_keeps_marker(self):
         clean = {"generated_at": "t", "summary": {"targets": 1, "infected": 0, "findings": 0},

@@ -24,8 +24,8 @@ from dataclasses import replace
 from guard import remediation
 from guard.artifact import read_report
 from guard.config import Config
+from guard.history import GitHistory
 from guard.console import render_log
-from guard.origin import Change, GitAncestry, place
 from guard.report import load
 from guard.summary import for_comment, for_step_summary, render
 
@@ -50,8 +50,7 @@ def _write(path: str, text: str, mode: str) -> None:
 
 
 def run_summary(cfg: Config) -> int:
-    ancestry, change = GitAncestry(cfg.workspace or ".", cfg.environment), Change(base=cfg.base_sha)
-    body, surface = render(_load(cfg), cfg, lambda f: place(f, change, ancestry))
+    body, surface = render(_load(cfg), cfg, GitHistory(cfg.workspace or ".", cfg.environment).went_in)
     # Always write the shareable body (overwrite) — the PR-comment step reuses it, including a clean
     # body so a previously-red sticky comment updates to green.
     _write(cfg.summary_out, for_comment(body, cfg), "w")
