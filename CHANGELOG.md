@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- Each finding in the summary and PR comment says what it flags and when it went in: its commit, the commit that last wrote its line, or the commit that last changed its file. It needs a full checkout (`fetch-depth: 0`).
 - Pull requests from forks get the PR comment too, through a second workflow you add from
   `examples/saw-guard-comment.yml`. It never checks out the fork's code.
 

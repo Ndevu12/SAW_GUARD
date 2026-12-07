@@ -18,6 +18,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from guard.config import Config
+from guard.history import COMMIT, FILE, LINE, WentIn
 from guard.markdown import code, plain, sanitize, yaml_dq
 from guard.report import iter_findings
 
@@ -36,7 +37,10 @@ def _label(value: object, known: frozenset[str]) -> str:
     return value if isinstance(value, str) and value in known else code(str(value), 20)
 
 
-def _finding_line(finding: dict) -> str:
+_WENT_IN = {COMMIT: "in commit", LINE: "line last written in", FILE: "file last changed in"}
+
+
+def _finding_line(finding: dict, went_in: WentIn | None = None) -> str:
     sev = _label(finding.get("severity", ""), _SEVERITIES)
     conf = _label(finding.get("confidence", ""), _CONFIDENCES)
     sig = sanitize(str(finding.get("signature_id", "")), 80)
@@ -44,9 +48,13 @@ def _finding_line(finding: dict) -> str:
     line = finding.get("line")
     loc = path + (f":{int(line)}" if isinstance(line, int) else "")
     row = f"- **[{sev} · {conf}]** {code(sig)} — {code(loc)}"
-    desc = finding.get("description")
+    desc, category = finding.get("description"), finding.get("category")
     if desc:
         row += f"\n  - {plain(str(desc))}"
+    elif isinstance(category, str) and category:
+        row += f"\n  - {code(category, 60)}"
+    if went_in is not None:
+        row += f"\n  - {_WENT_IN[went_in.how]} {code(went_in.commit, 16)} ({sanitize(went_in.date, 10)})"
     return row
 
 
@@ -144,7 +152,8 @@ def for_step_summary(body: str, limit: int = STEP_SUMMARY_LIMIT) -> str:
     return _cut(body, limit, tail, _utf8_size)
 
 
-def render(payload: dict | None, cfg: Config) -> tuple[str, bool]:
+def render(payload: dict | None, cfg: Config,
+           went_in: Callable[[dict], WentIn | None] = lambda _f: None) -> tuple[str, bool]:
     """Return (markdown_body, should_surface). ``should_surface`` is False only for a genuinely
     clean, completed scan — the caller then updates an existing sticky comment but neither
     creates one nor spams the step summary."""
@@ -194,7 +203,7 @@ def render(payload: dict | None, cfg: Config) -> tuple[str, bool]:
         "",
     ]
     out += ["### Findings"]
-    out += [_finding_line(f) for _r, f in findings]
+    out += [_finding_line(f, went_in(f)) for _r, f in findings]
     out += _repository_needs_remediation([f for _r, f in findings])
 
     out += ["", "### What to do", "",

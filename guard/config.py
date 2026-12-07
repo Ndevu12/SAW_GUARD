@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Mapping
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, field, fields
 
 # field name → environment variable name.
 _ENV = {
@@ -31,7 +31,8 @@ _ENV = {
     "config_input": "SAW_GUARD_CONFIG_INPUT",     # the workflow's config-file input (for the repro command)
     "patches": "SAW_GUARD_PATCHES",               # "true" when saw fix wrote sab-patches/*.patch
     "remediation_report": "SAW_GUARD_REMEDIATION_REPORT",  # what `saw fix --pr --json` printed
-    "github_output": "GITHUB_OUTPUT",             # the step's outputs file (GitHub-provided)
+    "github_output": "GITHUB_OUTPUT",
+    "workspace": "GITHUB_WORKSPACE",              # the scanned checkout, where git dates findings             # the step's outputs file (GitHub-provided)
     "server_url": "GITHUB_SERVER_URL",            # GitHub-provided; with the two below, links the run
     "repository": "GITHUB_REPOSITORY",
     "run_id": "GITHUB_RUN_ID",
@@ -58,9 +59,12 @@ class Config:
     server_url: str = ""
     repository: str = ""
     run_id: str = ""
+    workspace: str = ""
+    environment: Mapping[str, str] = field(default_factory=dict, repr=False)  # for child processes
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> "Config":
         env = os.environ if env is None else env
         defaults = {f.name: f.default for f in fields(cls)}
-        return cls(**{field: env.get(var, defaults[field]) for field, var in _ENV.items()})
+        return cls(**{field: env.get(var, defaults[field]) for field, var in _ENV.items()},
+                   environment=dict(env))
