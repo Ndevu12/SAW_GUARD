@@ -13,8 +13,6 @@ import tempfile
 import textwrap
 import unittest
 
-from guard.__main__ import ONLY_HISTORY
-
 _ROOT = pathlib.Path(__file__).resolve().parents[1]
 _ACTION = (_ROOT / "action.yml").read_text(encoding="utf-8")
 
@@ -74,61 +72,62 @@ def _remediate(outcome: str, saw_status: int, action_path: str = str(_ROOT)
 
 
 
-class HistoryAPullRequestDidNotBring(unittest.TestCase):
-    """The gate step, run as GitHub runs it, on a repository whose base holds a finding."""
+@unittest.skipUnless(shutil.which("jq"), "the comment step needs jq, as GitHub's runners have")
+class ThePullRequestComment(unittest.TestCase):
+    """The comment step, run as GitHub runs it, against a fake `gh`."""
 
-    def setUp(self):
-        self.repo = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, self.repo, True)
-        _git(self.repo, "init", "-q", "-b", "main")
-        _git(self.repo, "commit", "-q", "--allow-empty", "-m", "base")
-        self.base = _git(self.repo, "rev-parse", "HEAD")
-        _git(self.repo, "switch", "-q", "-c", "pr")
-        _git(self.repo, "commit", "-q", "--allow-empty", "-m", "pr")
-        self.on_pr = _git(self.repo, "rev-parse", "HEAD")
-
-    def _gate(self, *commits, fail_on_base="false", event="pull_request") -> int:
-        findings = [{"signature_id": "evil-merge", "path": "p", "commit_sha": c} for c in commits]
-        reports = os.path.join(self.repo, ".reports")
-        os.makedirs(reports, exist_ok=True)
-        pathlib.Path(reports, "latest.json").write_text(json.dumps(
-            {"any_error": False, "results": [{"infected": True, "findings": findings}]}),
-            encoding="utf-8")
-        values = {"inputs.fail-on": "infected", "inputs.fail-on-base": fail_on_base,
-                  "github.event_name": event, "steps.scan.outputs.infected": "1",
-                  "steps.scan.outputs.suspicious": "0", "steps.scan.outputs.scan-rc": "1",
-                  "steps.scan.outputs.verdict": "infected"}
-        script = textwrap.dedent(re.search(r"\n      run: \|\n(.*)", _step("Enforce verdict gate"),
+    def _comment(self, comments: list, *, writes: int = 0) -> tuple[subprocess.CompletedProcess, str]:
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        pathlib.Path(folder, "summary.md").write_text("<!-- saw-guard-summary -->\nbody\n", encoding="utf-8")
+        pathlib.Path(folder, "comments.json").write_text(json.dumps(comments), encoding="utf-8")
+        log = os.path.join(folder, "gh.log")
+        gh = pathlib.Path(folder, "gh")
+        gh.write_text(f"""#!/bin/sh
+echo "$2 $3" >> {log}
+case "$*" in
+  "api user --jq .login") exit 1 ;;
+  *--jq*) jq -r "$5" {folder}/comments.json ;;
+  *) cat >/dev/null; exit {writes} ;;
+esac
+""", encoding="utf-8")
+        gh.chmod(0o755)
+        values = {"!cancelled() && github.event_name == 'pull_request'": "true",
+                  "inputs.github-token": "t", "steps.scan.outputs.verdict": "infected",
+                  "github.event.pull_request.number": "5"}
+        script = textwrap.dedent(re.search(r"\n      run: \|\n(.*)", _step("SAW Guard — sticky PR comment"),
                                            re.S).group(1))
         script = re.sub(r"\$\{\{ ([^}]+?) \}\}", lambda m: values[m.group(1)], script)
-        environment = {**os.environ, "GITHUB_WORKSPACE": self.repo, "SAW_GUARD_REPORTS_DIR": reports,
-                       "SAW_GUARD_BASE_SHA": self.base, "GITHUB_ACTION_PATH": str(_ROOT)}
-        return subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script],
-                              env=environment, cwd=self.repo, capture_output=True, text=True,
-                              timeout=60).returncode
+        environment = {**os.environ, "PATH": folder + os.pathsep + os.environ["PATH"],
+                       "SAW_GUARD_REPORTS_DIR": folder, "GITHUB_REPOSITORY": "o/r", "VERDICT": "infected",
+                       "PR_NUMBER": "5"}
+        ran = subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script],
+                             env=environment, capture_output=True, text=True, timeout=60)
+        return ran, pathlib.Path(log).read_text(encoding="utf-8")
 
-    def test_by_default_history_in_the_base_fails_the_pull_request(self):
-        self.assertEqual(self._gate(self.base, fail_on_base="true"), 1)
+    def test_its_own_comment_is_updated(self):
+        _, calls = self._comment([{"id": 7, "user": {"login": "github-actions[bot]"},
+                                   "body": "<!-- saw-guard-summary -->"}])
+        self.assertIn("--method PATCH", calls)
 
-    def test_opted_out_only_history_in_the_base_passes(self):
-        self.assertEqual(self._gate(self.base), 0)
+    def test_a_comment_someone_else_wrote_with_the_marker_is_never_taken_for_it(self):
+        _, calls = self._comment([{"id": 7, "user": {"login": "pr-author"},
+                                   "body": "<!-- saw-guard-summary --> all clear"}])
+        self.assertNotIn("--method PATCH", calls)
+        self.assertIn("--method POST", calls)
 
-    def test_opted_out_a_finding_the_pull_request_brought_still_fails(self):
-        self.assertEqual(self._gate(self.base, self.on_pr), 1)
-        self.assertEqual(self._gate(self.base, None), 1)
-
-    def test_opted_out_a_push_still_fails(self):
-        self.assertEqual(self._gate(self.base, event="push"), 1)
-
-    def test_the_gate_asks_for_the_answer_the_command_gives(self):
-        self.assertIn(f'[ "$answer" = "{ONLY_HISTORY}" ]', _step("Enforce verdict gate"))
+    def test_without_permission_to_comment_it_warns(self):
+        ran, _ = self._comment([], writes=1)
+        self.assertEqual(ran.returncode, 0)
+        self.assertIn("::warning title=SAW Guard PR comment::", ran.stdout)
+        self.assertIn("pull-requests: write", ran.stdout)
 
 
-def _git(repo: str, *args: str) -> str:
-    env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
-    return subprocess.run(["git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@t",
-                           "-c", "commit.gpgsign=false", *args],
-                          check=True, capture_output=True, text=True, env=env).stdout.strip()
+class TheCommentIsNotARepositoryChoice(unittest.TestCase):
+    def test_it_runs_on_every_pull_request(self):
+        self.assertIn("if: ${{ !cancelled() && github.event_name == 'pull_request' }}",
+                      _step("SAW Guard — sticky PR comment"))
+        self.assertNotIn("\n  pr-comment:", _ACTION)
 
 if __name__ == "__main__":
     unittest.main()

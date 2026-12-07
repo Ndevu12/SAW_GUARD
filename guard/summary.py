@@ -91,13 +91,11 @@ def _history_sections(placed: list[tuple[dict, Placed]], cfg: Config) -> list[st
     base = [f for f, p in placed if p.origin == BASE]
     if base:
         branch = code(cfg.base_ref or "the base branch")
-        gate = ("They fail this pull request because `fail-on-base` is `true`."
-                if cfg.fail_on_base != "false" else
-                "`fail-on-base` is `false`, so they do not fail this pull request.")
         out += ["", f"### Already in the history of {branch}", "",
                 f"These are in commits already in {branch}. This pull request did not bring them "
                 f"and cannot remove them; {branch} needs its history cleaned, as "
-                f"[When the history carries it]({_HISTORY_STEPS}) describes. {gate}", ""]
+                f"[When the history carries it]({_HISTORY_STEPS}) describes. They fail every pull request "
+                f"until it is.", ""]
         out += [_finding_line(f) for f in base]
     others = [(f, p) for f, p in placed if p.origin == OTHER_BRANCHES]
     if others:

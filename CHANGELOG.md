@@ -8,11 +8,11 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
-- On a pull request, the summary and PR comment say whether each finding is already in the base branch's history, only on other branches, or brought by the pull request, and what to do. A new `fail-on-base` input, `true` by default, keeps failing the pull request on history it did not bring; `false` reports it without failing (#42).
+- On a pull request, the summary and PR comment say whether each finding is already in the base branch's history, only on other branches, or brought by the pull request, and what to do. All of them still fail the pull request (#42).
 
 ### Changed
 
-- The PR comment is on by default (`pr-comment: true`); it needs `pull-requests: write` and falls back to a notice without it.
+- The PR comment is posted on every pull request; the `pr-comment` input is removed. It needs `pull-requests: write`, and the run warns when it cannot comment. Only a comment the token's own account wrote is updated.
 
 ### Fixed
 

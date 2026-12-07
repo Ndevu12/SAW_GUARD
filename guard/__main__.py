@@ -9,8 +9,6 @@ Three commands, each an imperative shell around a pure renderer:
     (issue #12).
   * ``python3 -m guard remediation`` — set the ``remediation`` output, warn when remediation fell
     short of a pull request, and say what it came to in the step summary (issue #26).
-  * ``python3 -m guard history-only`` — say whether every finding is in history the change did not
-    bring (issue #42).
 
 Run with the repo root on ``PYTHONPATH`` (the action passes ``PYTHONPATH=$GITHUB_ACTION_PATH``).
 Every effect is best-effort: the visibility layer is strictly additive, so a missing/unwritable sink
@@ -23,7 +21,7 @@ import sys
 from guard import remediation
 from guard.config import Config
 from guard.console import render_log
-from guard.origin import Change, GitAncestry, only_history_this_change_did_not_bring, place
+from guard.origin import Change, GitAncestry, place
 from guard.report import load
 from guard.summary import render
 
@@ -47,12 +45,8 @@ def _write(path: str, text: str, mode: str) -> None:
         pass
 
 
-def _change(cfg: Config) -> Change:
-    return Change(base=cfg.base_sha)
-
-
 def run_summary(cfg: Config) -> int:
-    ancestry, change = GitAncestry(cfg.workspace or "."), _change(cfg)
+    ancestry, change = GitAncestry(cfg.workspace or "."), Change(base=cfg.base_sha)
     body, surface = render(_load(cfg), cfg, lambda f: place(f, change, ancestry))
     # Always write the shareable body (overwrite) — the PR-comment step reuses it, including a clean
     # body so a previously-red sticky comment updates to green.
@@ -98,21 +92,7 @@ def run_remediation(cfg: Config) -> int:
     return 0 if remediation.delivered(came_to) else REMEDIATION_NOT_DELIVERED
 
 
-ONLY_HISTORY = "only-history-this-change-did-not-bring"
-
-
-def run_history_only(cfg: Config) -> int:
-    """Print ONLY_HISTORY and exit 0 when every finding behind the verdict is in history this
-    change did not bring; else exit 1."""
-    if not only_history_this_change_did_not_bring(_load(cfg), _change(cfg),
-                                                  GitAncestry(cfg.workspace or ".")):
-        return 1
-    print(ONLY_HISTORY)
-    return 0
-
-
-_COMMANDS = {"summary": run_summary, "log": run_log, "remediation": run_remediation,
-             "history-only": run_history_only}
+_COMMANDS = {"summary": run_summary, "log": run_log, "remediation": run_remediation}
 
 
 def main(argv: list[str] | None = None) -> int:

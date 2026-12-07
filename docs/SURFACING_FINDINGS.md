@@ -11,7 +11,7 @@ and needs nothing.
 permissions:
   contents: read
   security-events: write   # ONLY if upload-sarif: true — lets SARIF reach code scanning
-  pull-requests: write     # lets the sticky PR comment (on by default) be posted
+  pull-requests: write     # lets the PR comment be posted
 
     steps:
       - uses: actions/checkout@v4
@@ -38,7 +38,8 @@ flip the repo-default token to read/write:
 
 - `upload-sarif: true` → `security-events: write`. Nothing else in SAW Guard uses it; the scan and gate
   stay on `contents: read`.
-- `pr-comment` (on by default) → `pull-requests: write`.
+- The PR comment, posted on every pull request → `pull-requests: write`. GitHub has no
+  comment-only permission. Without it, or on a pull request from a fork, the run warns instead.
 - `upload-artifact: true` → **no extra permission** (artifact upload uses the Actions runtime token,
   which works even on fork PRs).
 

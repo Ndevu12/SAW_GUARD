@@ -34,7 +34,6 @@ _ENV = {
     "workspace": "GITHUB_WORKSPACE",              # the scanned checkout (GitHub-provided)
     "base_sha": "SAW_GUARD_BASE_SHA",             # a pull request's base commit, from the event
     "base_ref": "SAW_GUARD_BASE_REF",             # a pull request's base branch, from the event
-    "fail_on_base": "SAW_GUARD_FAIL_ON_BASE",     # the fail-on-base input
 }
 
 
@@ -57,7 +56,6 @@ class Config:
     workspace: str = ""
     base_sha: str = ""
     base_ref: str = ""
-    fail_on_base: str = "true"
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> "Config":

@@ -10,8 +10,7 @@ import unittest
 
 from guard.config import Config
 from guard.markdown import code
-from guard.origin import (BASE, OTHER_BRANCHES, THIS_CHANGE, Change, GitAncestry, Placed,
-                          only_history_this_change_did_not_bring, place)
+from guard.origin import BASE, OTHER_BRANCHES, THIS_CHANGE, Change, GitAncestry, Placed, place
 from guard.summary import render
 
 BASE_SHA, IN_BASE, ON_PR, ELSEWHERE = ("b" * 40), ("a1" * 20), ("c2" * 20), ("d3" * 20)
@@ -33,8 +32,8 @@ def _finding(commit=None, path="f"):
             "severity": "high", "confidence": "confirmed"}
 
 
-def _report(*findings, any_error=False):
-    return {"any_error": any_error, "results": [{"infected": True, "findings": list(findings)}]}
+def _report(*findings):
+    return {"any_error": False, "results": [{"infected": True, "findings": list(findings)}]}
 
 
 PR = Change(base=BASE_SHA)
@@ -59,24 +58,6 @@ class FindingsArePlacedByTheirCommit(unittest.TestCase):
             with self.subTest(base=base):
                 self.assertEqual(place(_finding(IN_BASE), Change(base=base), _Ancestry()).origin,
                                  THIS_CHANGE)
-
-
-class OnlyHistoryTheChangeDidNotBring(unittest.TestCase):
-    def test_every_finding_in_history_the_change_did_not_bring(self):
-        self.assertTrue(only_history_this_change_did_not_bring(
-            _report(_finding(IN_BASE), _finding(ELSEWHERE)), PR, _Ancestry()))
-
-    def test_one_finding_the_change_brought_is_enough_to_say_no(self):
-        for brought in (_finding(ON_PR), _finding(None), "not a finding"):
-            with self.subTest(brought=brought):
-                self.assertFalse(only_history_this_change_did_not_bring(
-                    _report(_finding(IN_BASE), brought), PR, _Ancestry()))
-
-    def test_no_report_an_error_or_nothing_found_says_no(self):
-        for payload in (None, {}, _report(_finding(IN_BASE), any_error=True), _report(),
-                        {"results": [{"infected": False, "findings": [_finding(IN_BASE)]}]}):
-            with self.subTest(payload=payload):
-                self.assertFalse(only_history_this_change_did_not_bring(payload, PR, _Ancestry()))
 
 
 def _git(repo, *args):
@@ -110,8 +91,8 @@ class GitPlacesRealCommits(unittest.TestCase):
 
 
 class TheSummarySaysWhereEachCameFrom(unittest.TestCase):
-    def _render(self, fail_on_base="true"):
-        cfg = Config(base_ref="main", fail_on_base=fail_on_base, verdict="infected", scan_rc="1")
+    def _render(self):
+        cfg = Config(base_ref="main", verdict="infected", scan_rc="1")
         payload = _report(_finding(ON_PR, "brought.js"), _finding(IN_BASE, "old"),
                           _finding(ELSEWHERE, "stale"))
         where = {ON_PR: Placed(THIS_CHANGE), IN_BASE: Placed(BASE),
@@ -124,12 +105,8 @@ class TheSummarySaysWhereEachCameFrom(unittest.TestCase):
         self.assertIn("### Findings", body)
         self.assertIn("### Already in the history of `main`", body)
         self.assertIn("did not bring them", body)
-        self.assertIn("because `fail-on-base` is `true`", body)
+        self.assertIn("They fail every pull request until it is.", body)
         self.assertIn("### Only on other branches", body)
-
-    def test_with_fail_on_base_false_it_says_they_do_not_fail_it(self):
-        self.assertIn("so they do not fail this pull request",
-                      self._render("false"))
 
     def test_a_branch_name_stays_inside_its_code_span(self):
         body = self._render()

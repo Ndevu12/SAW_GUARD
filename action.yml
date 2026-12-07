@@ -32,14 +32,6 @@ inputs:
       those too, use GitHub's native `continue-on-error: true` on the step.
     required: false
     default: 'infected'
-  fail-on-base:
-    description: >-
-      On a pull request, whether findings in history the pull request did not bring — already in
-      the base branch, or only on other branches — fail it. 'true' (default) fails it and the
-      summary and PR comment say where each finding came from. 'false' reports them as errors
-      without failing the pull request. Pushes always fail on any finding.
-    required: false
-    default: 'true'
   require-db:
     description: >-
       'true' passes --require-db so the scan fails instead of silently degrading to the inline
@@ -63,8 +55,7 @@ inputs:
     default: 'off'
   github-token:
     description: >-
-      Token used by `remediate: pr` (push the fix branch / open the PR) and by the opt-in
-      `pr-comment` step. Defaults to the workflow token; pass a PAT or GitHub App token instead if
+      Token used by `remediate: pr` (push the fix branch / open the PR) and by the PR comment. Defaults to the workflow token; pass a PAT or GitHub App token instead if
       the fix PR itself must trigger your CI (events created with the default GITHUB_TOKEN don't
       start workflows).
     required: false
@@ -87,14 +78,6 @@ inputs:
       payload — apply it in a controlled clone. Default 'false'.
     required: false
     default: 'false'
-  pr-comment:
-    description: >-
-      'true' posts (and, on re-runs, updates in place) ONE sticky pull-request comment with the
-      per-finding remediation guidance on `pull_request` events. Additive — never changes the gate.
-      Requires `pull-requests: write` on the job. Degrades to a notice on a fork PR or when the
-      permission is absent. Default 'true'.
-    required: false
-    default: 'true'
 
 outputs:
   verdict:
@@ -183,10 +166,6 @@ runs:
         case "${{ inputs.fail-on }}" in
           infected|suspicious|never) ;;
           *) echo "::error::fail-on must be 'infected', 'suspicious', or 'never' (got '${{ inputs.fail-on }}')." >&2; exit 1;;
-        esac
-        case "${{ inputs.fail-on-base }}" in
-          true|false) ;;
-          *) echo "::error::fail-on-base must be 'true' or 'false' (got '${{ inputs.fail-on-base }}')." >&2; exit 1;;
         esac
         # Config source — single source of truth; SAW Guard synthesizes nothing. An explicit
         # config-file wins; else the conventional config/security.yml when the repo ships one;
@@ -366,7 +345,6 @@ runs:
         SAW_GUARD_CONFIG_INPUT: ${{ inputs.config-file }}
         SAW_GUARD_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         SAW_GUARD_BASE_REF: ${{ github.event.pull_request.base.ref }}
-        SAW_GUARD_FAIL_ON_BASE: ${{ inputs.fail-on-base }}
       run: |
         set +e
         reports_dir="$SAW_GUARD_REPORTS_DIR"   # exported once by the scan step (single source of truth)
@@ -447,12 +425,11 @@ runs:
         retention-days: 7
 
     - name: SAW Guard — sticky PR comment with remediation guidance (best-effort, additive)
-      if: (success() || steps.remediate.outcome == 'failure') && inputs.pr-comment == 'true' && github.event_name == 'pull_request'
+      if: ${{ !cancelled() && github.event_name == 'pull_request' }}
       shell: bash
-      # Post ONE sticky comment (found & updated in place via a hidden marker), reusing the exact
-      # markdown the summary rendered (DRY). Body is passed as a file through `jq --rawfile`, so no
-      # untrusted content is ever interpolated into the shell. A missing `pull-requests: write`
-      # (fork PR / not granted) degrades to a notice.
+      # Post ONE sticky comment on every pull request, updated in place. Only a comment this token's
+      # own account wrote is reused, so a comment carrying the marker cannot stand in for it. Body
+      # is passed as a file through `jq --rawfile`. Without permission to comment it warns.
       env:
         GH_TOKEN: ${{ inputs.github-token }}
         VERDICT: ${{ steps.scan.outputs.verdict }}
@@ -471,18 +448,21 @@ runs:
           echo "::notice::SAW Guard: no rendered summary — PR comment skipped."
           exit 0
         fi
+        me="$(gh api user --jq .login 2>/dev/null)"
+        [[ "$me" =~ ^[A-Za-z0-9-]+$ ]] || me="github-actions[bot]"
         existing="$(gh api "repos/$repo/issues/$PR_NUMBER/comments" --paginate \
-                    --jq ".[] | select((.body|contains(\"$marker\")) or (.body|contains(\"$earlier_marker\"))) | .id" 2>/dev/null | head -n1)"
+                    --jq ".[] | select(.user.login == \"$me\") | select((.body|contains(\"$marker\")) or (.body|contains(\"$earlier_marker\"))) | .id" 2>/dev/null | head -n1)"
+        cannot="::warning title=SAW Guard PR comment::could not comment on this pull request — give the job \`pull-requests: write\` (a pull request from a fork always gets a read-only token)."
         if [ -n "$existing" ] && [ "$existing" != "null" ]; then
           jq -n --rawfile b "$body" '{body:$b}' \
             | gh api --method PATCH "repos/$repo/issues/comments/$existing" --input - >/dev/null 2>&1 \
             && echo "SAW Guard: updated the sticky PR comment." \
-            || echo "::notice::SAW Guard: could not update the PR comment (needs 'pull-requests: write'; unavailable on fork PRs)."
+            || echo "$cannot"
         elif [ "$VERDICT" != "clean" ]; then
           jq -n --rawfile b "$body" '{body:$b}' \
             | gh api --method POST "repos/$repo/issues/$PR_NUMBER/comments" --input - >/dev/null 2>&1 \
             && echo "SAW Guard: posted a sticky PR comment with remediation guidance." \
-            || echo "::notice::SAW Guard: could not post the PR comment (needs 'pull-requests: write'; unavailable on fork PRs)."
+            || echo "$cannot"
         else
           echo "SAW Guard: clean with no prior comment — nothing to post."
         fi
@@ -491,8 +471,6 @@ runs:
     - name: Enforce verdict gate
       if: ${{ !cancelled() && steps.scan.outcome == 'success' }}
       shell: bash
-      env:
-        SAW_GUARD_BASE_SHA: ${{ github.event.pull_request.base.sha }}
       # The gate proper. `saw scan` exits 1 when infected and 0 when clean, unconditionally;
       # rc=1 is treated as infected even if the report undercounts, so a verdict/report
       # disagreement can never fail open. Runs AFTER remediation so the fix PR is already up
@@ -505,15 +483,6 @@ runs:
         if [ "${{ inputs.fail-on }}" = "never" ]; then
           echo "SAW Guard: report-only (fail-on: never) — verdict '${{ steps.scan.outputs.verdict }}' does not gate."
           exit 0
-        fi
-        if [ "${{ inputs.fail-on-base }}" = "false" ] && [ "${{ github.event_name }}" = "pull_request" ]; then
-          answer=$(SAW_GUARD_REPORT="$SAW_GUARD_REPORTS_DIR/report.json" \
-            SAW_GUARD_REDACTED="$SAW_GUARD_REPORTS_DIR/latest.json" \
-            PYTHONPATH="$GITHUB_ACTION_PATH" python3 -P -m guard history-only 2>/dev/null || true)
-          if [ "$answer" = "only-history-this-change-did-not-bring" ]; then
-            echo "::error::worm indicators found only in history this pull request did not bring; fail-on-base is 'false', so they do not fail it. Clean that history." >&2
-            exit 0
-          fi
         fi
         if [ "$infected" -gt 0 ] || [ "$rc" = "1" ]; then
           echo "::error::worm indicators found — ${infected} infected target(s)." >&2; exit 1

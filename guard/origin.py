@@ -3,7 +3,7 @@
 
 A finding from history names its commit. Git on the checkout says whether that commit is already
 in the base branch, only on other branches, or brought by this change. Anything that cannot be
-placed for certain counts as brought by this change, so it gates as before.
+placed for certain counts as brought by this change.
 """
 from __future__ import annotations
 
@@ -52,20 +52,6 @@ def place(finding: dict, change: Change, ancestry: Ancestry) -> Placed:
     if ancestry.contains(change.head, commit) is False:
         return Placed(OTHER_BRANCHES, tuple(ancestry.branches_with(commit)[:_BRANCHES_NAMED]))
     return Placed(THIS_CHANGE)
-
-
-def only_history_this_change_did_not_bring(payload: dict | None, change: Change,
-                                           ancestry: Ancestry) -> bool:
-    """Tell whether every finding behind a non-clean verdict is in history this change did not
-    bring. Takes the scan report, the change and git's answers. False whenever in doubt."""
-    if not payload or payload.get("any_error"):
-        return False
-    gating = [r for r in payload.get("results") or [] if r.get("infected") or r.get("suspicious")]
-    if not gating:
-        return False
-    findings = [f for r in gating for f in r.get("findings") or []]
-    return bool(findings) and all(
-        isinstance(f, dict) and place(f, change, ancestry).origin != THIS_CHANGE for f in findings)
 
 
 class GitAncestry:

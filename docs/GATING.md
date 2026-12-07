@@ -16,10 +16,8 @@ the gate red:
 
 On a pull request, each finding from history is placed by its commit: already in the base branch,
 only on other branches, or brought by the pull request. The summary and PR comment group them that
-way and say what to do. By default (`fail-on-base: true`) they all fail the pull request. With
-`fail-on-base: false`, a pull request whose findings are all in history it did not bring passes,
-with an error annotation saying so. A finding that cannot be placed counts as brought by the pull
-request. Pushes fail on any finding.
+way and say what to do. All of them fail the pull request: a red gate is the only safe answer while
+the history still holds a payload.
 
 ## Failing closed
 
