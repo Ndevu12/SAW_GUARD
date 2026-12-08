@@ -26,13 +26,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
-      - uses: Ndevu12/SAW_GUARD@7d3ef571f0094c223902fcfc500838abc46e1d7b
+      - uses: Ndevu12/SAW_GUARD@f5e0d6af1c0baab3053f64012f1c2c1054cd5768
         with:
           version: '0.20.0'
           config-file: config/security.yml
 ```
 
-Here `7d3ef571…` is SAW Guard v0.2.0 and `3d3c42e5…` is `actions/checkout` v7.0.1. `version` pins
+Here `f5e0d6af…` is SAW Guard v0.3.0 and `3d3c42e5…` is `actions/checkout` v7.0.1. `version` pins
 the saw release, 0.20.0 here. `config-file` is
 your committed saw allowlist and is optional.
 
@@ -91,7 +91,7 @@ SAW Guard is `0.x` (pre-1.0). In order of preference:
 
 - **A commit SHA — `Ndevu12/SAW_GUARD@<sha>`.** The security-sound choice, so the gate's own logic can't
   change under you. This is what `saw guard setup` emits.
-- **An exact release tag — `@v0.2.0`.** Reproducible; bump it deliberately.
+- **An exact release tag — `@v0.3.0`.** Reproducible; bump it deliberately.
 - **A moving alias — `@v0`** (or the legacy `@v1`). Points at the latest `0.x` release, advanced as
   part of a release. Convenient, but a moving tag can change under you — prefer a SHA or an exact tag
   for anything you rely on.

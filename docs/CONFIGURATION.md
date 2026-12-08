@@ -6,7 +6,7 @@ and `allowlist` govern the scan, and only the checked-out repo is scanned. Keep 
 that one file rather than duplicating it into the workflow:
 
 ```yaml
-      - uses: Ndevu12/SAW_GUARD@7d3ef571f0094c223902fcfc500838abc46e1d7b
+      - uses: Ndevu12/SAW_GUARD@f5e0d6af1c0baab3053f64012f1c2c1054cd5768
         with:
           config-file: config/security.yml
 ```

@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Changed
+
+- The README, the docs and the example pin SAW Guard v0.3.0 by its commit.
+
 ## [0.3.0] — 2026-12-07
 
 ### Added

@@ -15,7 +15,7 @@ permissions:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: Ndevu12/SAW_GUARD@7d3ef571f0094c223902fcfc500838abc46e1d7b
+      - uses: Ndevu12/SAW_GUARD@f5e0d6af1c0baab3053f64012f1c2c1054cd5768
         with:
           remediate: pr
 ```
@@ -46,7 +46,7 @@ read-only. Neither the warning nor the remediation step changes the gate; the st
 [Surfacing findings](SURFACING_FINDINGS.md)):
 
 ```yaml
-      - uses: Ndevu12/SAW_GUARD@7d3ef571f0094c223902fcfc500838abc46e1d7b
+      - uses: Ndevu12/SAW_GUARD@f5e0d6af1c0baab3053f64012f1c2c1054cd5768
         with:
           remediate: pr
           upload-artifact: true   # keeps sab-patches/*.patch (+ redacted reports) with the run

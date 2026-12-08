@@ -16,7 +16,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
-      - uses: Ndevu12/SAW_GUARD@7d3ef571f0094c223902fcfc500838abc46e1d7b
+      - uses: Ndevu12/SAW_GUARD@f5e0d6af1c0baab3053f64012f1c2c1054cd5768
         with:
           version: '0.20.0'
           config-file: config/security.yml
